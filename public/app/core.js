@@ -518,20 +518,59 @@ const _scheduleIdle = (fn) =>
 // Exhibit warm-up work — supersampled canvas builds + synchronous GPU uploads
 // (renderer.initTexture) — is queued and drained from animate() instead of firing whenever it
 // finishes decoding, so several completing at once can't stack into one long frame. Two tiers:
-//   • _warmQueue (photos/frames, ~light): drained ONE unit/frame always — small enough that one
-//     per frame stays on budget even while walking.
-//   • _warmHeavy (the 2048px info-card build, ~400ms): drained only while the player is
-//     STATIONARY, so it warms during the natural pause at the reveal / before opening rather
-//     than hitching mid-stride. If an exhibit is opened before its card warms, the panel builder
-//     (_ensureCardTex at open) still produces it on demand.
+//   • _warmQueue (photos/frames, ~light): drained ONE unit/frame, but skipped entirely on any
+//     frame that just ran long (see the frameDt check below) so the backlog can never stack onto
+//     a frame that's already struggling.
+//   • _warmHeavy (the 2048px info-card build, ~400ms): drained only once the visitor has been
+//     truly idle — no WASD/joystick movement AND no camera pan (arrow keys / touch-look drag) —
+//     for _HEAVY_IDLE_S, and only after the recovery cooldown from the previous heavy unit has
+//     expired, so consecutive ~400ms builds can't land back-to-back. While the welcome card is
+//     open the idle requirement is waived (the visitor is reading it, so input state doesn't
+//     matter) but the cooldown still applies. If an exhibit is opened before its card warms, the
+//     panel builder (_ensureCardTex at open) still produces it on demand.
+//     Urgency promotion: a player who walks straight at an exhibit never accrues _HEAVY_IDLE_S of
+//     stillness, so their card would otherwise still be unbuilt at open. The proximity pass (see
+//     EXHIBIT_PRELOAD_R2 in the floater loop) flags a loaded spec's entry with spec._cardUrgent
+//     once the player is close; the drain below looks for an urgent entry FIRST and, if found,
+//     runs it regardless of the idle gate (the frame-budget backpressure + _heavyCD cooldown
+//     still apply), instead of only ever draining the head of the queue.
 // This changes only WHEN warm-up runs, never what gets warmed — the look is unaffected.
 const _warmQueue = [];
-const _warmHeavy = [];
+const _warmHeavy = []; // entries: { spec, fn } — spec is null for non-card heavy units, if any
 const _enqueueWarm      = (fn) => { _warmQueue.push(fn); };
-const _enqueueWarmHeavy = (fn) => { _warmHeavy.push(fn); };
-function _drainWarmQueue(moving) {
+const _enqueueWarmHeavy = (spec, fn) => { _warmHeavy.push({ spec, fn }); };
+
+// Idle tracking for the heavy tier — reset to 0 by any movement/camera-pan input in animate();
+// counts dt upward otherwise. _heavyCD is a post-drain recovery cooldown (dt-counted, like iCD).
+const _HEAVY_IDLE_S = 1.25;
+const _HEAVY_COOLDOWN_S = 0.5;
+let _idleT = 0;
+let _heavyCD = 0;
+let _drainSkip = 0;
+
+// frameDt is the just-measured frame length (rawDt desktop, dt mobile — see the call site) so a
+// frame that already ran long can't have more work piled onto it. welcomeOpen waives the idle
+// requirement (not the cooldown) for the pre-drain-behind-the-card policy above.
+function _drainWarmQueue(frameDt, welcomeOpen) {
+  // Back off when the frame just ran long — but never starve: a device that sits chronically
+  // over budget (steady sub-45fps) still drains one unit every ~15 frames, otherwise the queue
+  // would wait forever and the whole backlog would land at first exhibit open instead.
+  if (frameDt > 0.022 && ++_drainSkip < 15) return;
+  _drainSkip = 0;
   if (_warmQueue.length) { const fn = _warmQueue.shift(); try { fn(); } catch (e) {} return; }
-  if (!moving && _warmHeavy.length) { const fn = _warmHeavy.shift(); try { fn(); } catch (e) {} }
+  if (_heavyCD > 0 || !_warmHeavy.length) return;
+  // Urgency promotion: an approaching player's exhibit jumps the queue (still gated by the
+  // backpressure check above and the cooldown below) instead of waiting for the idle gate.
+  const urgentIdx = _warmHeavy.findIndex(e => e.spec && e.spec._cardUrgent);
+  if (urgentIdx !== -1) {
+    const { fn } = _warmHeavy[urgentIdx];
+    _warmHeavy.splice(urgentIdx, 1);
+    try { fn(); } finally { _heavyCD = _HEAVY_COOLDOWN_S; }
+    return;
+  }
+  if (!welcomeOpen && _idleT < _HEAVY_IDLE_S) return;
+  const { fn } = _warmHeavy.shift();
+  try { fn(); } finally { _heavyCD = _HEAVY_COOLDOWN_S; }
 }
 
 
@@ -571,15 +610,25 @@ function _ensureCardTex(spec) {
 function _loadExhibitTexturesFor(ex) {
   if (!ex || ex._loaded) return;
   ex._loaded = true;
-  _enqueueWarmHeavy(() => _warmExhibitPanel(_ensureCardTex(ex)));
+  _enqueueWarmHeavy(ex, () => _warmExhibitPanel(_ensureCardTex(ex)));
+  // Each photo's warm-up is two separate queue units (GPU upload, then the frame-texture build +
+  // upload) rather than one — _warmExhibitPanel did both in a single call, which made every light
+  // unit cost twice what the "one light unit/frame" budget assumed.
+  const _enqueuePhotoWarm = (tex) => {
+    _enqueueWarm(() => _initTex(tex));
+    _enqueueWarm(() => {
+      const { w, h } = _fitExhibitSize(_texAspect(tex));
+      _initTex(_getExhibitFrameTex(w, h));
+    });
+  };
   ex.textures = ex.paths.map(path => {
     const tex = _configExhibitTex(_texLoader.load(path, img => {
       _setTexAspect(tex, img.width / img.height);
-      _enqueueWarm(() => _warmExhibitPanel(tex));
+      _enqueuePhotoWarm(tex);
     }));
     if (tex.image && tex.image.width) {
       _setTexAspect(tex, tex.image.width / tex.image.height);
-      _enqueueWarm(() => _warmExhibitPanel(tex));
+      _enqueuePhotoWarm(tex);
     }
     return tex;
   });
@@ -1180,15 +1229,19 @@ const CRATE_DIST         = 3.2;   // distance in front of player an exhibition o
 // ══════════════════════════════════════════
 const keys = {};
 const keyUIMap = { KeyW:'key-w', KeyA:'key-a', KeyS:'key-s', KeyD:'key-d', ArrowLeft:'key-left', ArrowRight:'key-right', Space:'key-space' };
+// Cache the on-screen key-cap elements once instead of re-querying the DOM on every keydown/keyup
+// — OS auto-repeat can fire keydown dozens of times/sec while a key is held.
+const keyUIEl = {};
+for (const k in keyUIMap) keyUIEl[k] = document.getElementById(keyUIMap[k]);
 document.addEventListener('keydown', e => {
   if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'ArrowDown') e.preventDefault();
   if (!isMobile && e.code === 'Escape' && activeExhibit) e.preventDefault();
   keys[e.code] = true;
-  if (keyUIMap[e.code]) document.getElementById(keyUIMap[e.code])?.classList.add('active');
+  keyUIEl[e.code]?.classList.add('active');
 });
 document.addEventListener('keyup', e => {
   keys[e.code] = false;
-  if (keyUIMap[e.code]) document.getElementById(keyUIMap[e.code])?.classList.remove('active');
+  keyUIEl[e.code]?.classList.remove('active');
 });
 
 let yaw = 0;
@@ -1339,6 +1392,12 @@ function _tutDismiss() {
     _tutPreview.renderer.dispose();
     _tutPreview = null;
   }
+  // The preview owns its canvas element now (created in _initTutPreview, parked in document.body
+  // until stage 3 mounts it) — drop it from wherever it currently lives along with the renderer.
+  if (_tutPreviewCanvas) {
+    _tutPreviewCanvas.remove();
+    _tutPreviewCanvas = null;
+  }
 }
 
 function _tutShow(stage) {
@@ -1390,11 +1449,26 @@ function _tutShow(stage) {
     _tutHint.innerHTML = isMobile
       ? `<div class="tut-joy"><div class="tut-joy-knob"></div></div>`
       : `<div class="tut-wasd"><div class="tut-wasd-row"><div class="tut-k">W</div></div><div class="tut-wasd-row"><div class="tut-k">A</div><div class="tut-k">S</div><div class="tut-k">D</div></div></div>`;
+    // Build the stage-3 preview renderer now, while the player is stationary reading this hint —
+    // a second WebGL context + one-time clearcoat shader compile is a free frame here. Left any
+    // later, it lands the instant WASD/joystick movement fires stage 3 (see `moving` in animate()),
+    // i.e. at the exact moment the player starts moving. _initTutPreview() builds its own
+    // (initially hidden) canvas since #tut-shape-canvas isn't in the DOM until stage 3 stamps it.
+    _initTutPreview();
   } else if (stage === 3) {
     _tutMsg.textContent = 'Move towards the Octahedron ahead of you';
-    _tutHint.innerHTML = `<canvas id="tut-shape-canvas" width="72" height="72" style="border-radius:10px;"></canvas>`;
     _tutOverlay.classList.add('tut-top');
+    // Normally already built at stage 2 above (idempotent no-op here); called again only as a
+    // fallback for any path that could reach stage 3 without passing through stage 2.
     _initTutPreview();
+    // Mount the SAME canvas/GL-context/renderer built at stage 2 rather than stamping fresh
+    // <canvas> markup — an innerHTML swap would create a new element while the live renderer kept
+    // painting into the old, now-detached one, breaking the visible preview.
+    _tutHint.innerHTML = '';
+    // Keep the explicit 72px display size — setSize() wrote it into style at build time, and
+    // replacing cssText without it would let the canvas display at its DPR-scaled buffer size.
+    _tutPreviewCanvas.style.cssText = 'border-radius:10px;width:72px;height:72px;';
+    _tutHint.appendChild(_tutPreviewCanvas);
   } else if (stage === 4) {
     _tutMsg.textContent = isMobile ? 'Tap the object to interact' : 'Press Space to interact';
     _tutHint.innerHTML = isMobile
@@ -1424,12 +1498,24 @@ renderer.domElement.addEventListener('touchmove', e => {
   }
 }, { passive: true });
 
-// Mini preview renderer for tutorial step 3 (octahedron)
+// Mini preview renderer for tutorial step 3 (octahedron). Built as early as tutorial stage 2 (see
+// _tutShow) — before #tut-hint's markup ever contains a <canvas> — so we create + own the canvas
+// element here instead of reading one out of the DOM; _tutShow(3) later moves this same element
+// into #tut-hint (see there) rather than letting a fresh stage-3 innerHTML stamp a new one.
 let _tutPreview = null;
+let _tutPreviewCanvas = null;
 function _initTutPreview() {
   if (_tutPreview) return;
-  const canvas = document.getElementById('tut-shape-canvas');
-  if (!canvas) return;
+  const canvas = document.createElement('canvas');
+  canvas.id = 'tut-shape-canvas';
+  canvas.width = 72;
+  canvas.height = 72;
+  // Sized 72x72 via setSize() below, not read from clientWidth — so no layout dependency on
+  // being visible/mounted. Kept off-screen (not display:none — that can starve WebGL context
+  // creation in some browsers) until _tutShow(3) mounts + reveals it in #tut-hint.
+  canvas.style.cssText = 'position:absolute;top:0;left:0;opacity:0;pointer-events:none;';
+  document.body.appendChild(canvas);
+  _tutPreviewCanvas = canvas;
   const pr = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   pr.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   pr.setSize(72, 72);
@@ -1474,6 +1560,11 @@ function _initTutPreview() {
   ring.rotation.z = 0.4;
   ps.add(ring);
   _tutPreview = { renderer: pr, scene: ps, camera: pc, mesh: pm, aura, ring };
+  // Warm render now, while the canvas is still hidden: creating the context above is only half
+  // the cost — the clearcoat program compiles and the emissive map uploads on the FIRST render,
+  // which _tickTutPreview would otherwise pay on the first stage-3 frame (i.e. mid-movement,
+  // the exact hitch building early is meant to avoid).
+  pr.render(ps, pc);
 }
 function _tickTutPreview() {
   if (!_tutPreview || tutStage !== 3) return;
@@ -1529,18 +1620,22 @@ function _dismissWelcome() {
   // Absorb the dismissing Space/Esc/tap so the loop's interaction dispatch
   // doesn't read the same press as a re-open of the central floater.
   iCD = 0.5;
+  // Idle time accrued while READING the card doesn't count as post-dismiss stillness — reset it
+  // so any heavy card builds still queued wait a real idle beat instead of firing the instant
+  // the visitor starts using the room again.
+  _idleT = 0;
 }
 
 function showWelcomeCard() {
   const _divider = `<canvas id="welcome-floaters-canvas"></canvas>`;
   _welcomeBody.innerHTML = isMobile
-    ? `<p>You're inside the Yaqeen digital exhibition: a quiet, explorable gallery.</p>
+    ? `<p>You're inside the Yaqeen digital exhibition, commissioned by Skin Deep: a quiet, explorable gallery.</p>
        <p><b>Swipe</b> across the screen to pan the camera and look around.</p>
        <p>Drift up to any glowing object or spotlight and <b>tap</b> it to open its exhibit.</p>
        ${_divider}
        <p>Inside, <b>swipe</b> to move between pieces and play any media.</p>
        <p><b>Tap away</b> or drift off to step back into the room.</p>`
-    : `<p>You're inside the Yaqeen digital exhibition: a quiet, explorable gallery.</p>
+    : `<p>You're inside the Yaqeen digital exhibition, commissioned by Skin Deep: a quiet, explorable gallery.</p>
        <p>Press the <b>← →</b> arrow keys to pan the camera and look around.</p>
        <p>Drift up to any glowing object or spotlight, then <b>click</b> it or press <b>Space</b> to open its exhibit.</p>
        ${_divider}
@@ -1549,12 +1644,17 @@ function showWelcomeCard() {
   _welcomeDismiss.textContent = isMobile ? 'Tap to begin' : 'Click or press Space to begin';
   _welcomeOverlay.classList.remove('hidden');
   _welcomeOpen = true;
-  // Build the mini-floater divider once the card has laid out (so the canvas has a width).
-  requestAnimationFrame(() => { if (_welcomeOpen) _initWelcomeFloaters(); });
-  // Attach dismissal listeners after a beat so the same Space/tap that opened
-  // the card doesn't immediately close it.
+  // Attach dismissal listeners after a beat so the same Space/tap that opened the card doesn't
+  // immediately close it. The mini-floater divider's GL context is also built here, not on the
+  // very next rAF: this same click that opens the card is the one that fires _revealFloaters()
+  // (see the interaction dispatch in animate()), so a context creation one rAF later would stack
+  // straight onto that reveal burst. Waiting ~400ms lets the card's fade-in and the reveal settle
+  // first; the divider canvas renders blank for that window, which reads fine mid-fade. The canvas
+  // already has its layout width by then regardless (it was set synchronously in the innerHTML
+  // above), so _initWelcomeFloaters()'s clientWidth read is unaffected by the later timing.
   setTimeout(() => {
     if (!_welcomeOpen) return;
+    _initWelcomeFloaters();
     document.addEventListener('keydown', _onWelcomeKey);
     renderer.domElement.addEventListener('pointerdown', _onWelcomeTap);
     renderer.domElement.addEventListener('touchend', _onWelcomeTap);
@@ -1851,11 +1951,13 @@ function _getAimedExhibitPanelIdx() {
   if (!exhibitPlanes || exhibitPhase !== 'open' || exhibitFocusPhase) return -1;
   if (!_playerInExhibitOrbit()) return -1;
 
-  // Raycast first when a panel crosses the exact reticle
+  // Raycast first when a panel crosses the exact reticle. Indexed loop, no closures — this runs
+  // every frame while a carousel is open.
   _exhibitRayMeshes.length = 0;
-  exhibitPlanes.forEach(p => {
+  for (let i = 0; i < exhibitPlanes.length; i++) {
+    const p = exhibitPlanes[i];
     if (p.mesh.visible) _exhibitRayMeshes.push(p.mesh);
-  });
+  }
   if (_exhibitRayMeshes.length) {
     _raycaster.setFromCamera(_ndcCenter, camera);
     const hits = _raycaster.intersectObjects(_exhibitRayMeshes, false);
@@ -1867,17 +1969,18 @@ function _getAimedExhibitPanelIdx() {
   const cy = window.innerHeight * 0.5;
   let bestIdx = -1;
   let bestD2 = Infinity;
-  exhibitPlanes.forEach((p, i) => {
-    if (!p.mesh.visible) return;
+  for (let i = 0; i < exhibitPlanes.length; i++) {
+    const p = exhibitPlanes[i];
+    if (!p.mesh.visible) continue;
     p.mesh.getWorldPosition(_panelWp);
     _panelWp.project(camera);
-    if (_panelWp.z > 1) return;
+    if (_panelWp.z > 1) continue;
     const sx = (_panelWp.x * 0.5 + 0.5) * window.innerWidth;
     const sy = (-_panelWp.y * 0.5 + 0.5) * window.innerHeight;
     const dx = sx - cx, dy = sy - cy;
     const d2 = dx * dx + dy * dy;
     if (d2 < bestD2) { bestD2 = d2; bestIdx = i; }
-  });
+  }
   return bestIdx;
 }
 
@@ -2469,6 +2572,78 @@ const _exhibitCtx = { dt: 0, t: 0, eEdge: false, escEdge: false, iCD: 0, setCD: 
 
 export { core, registerExhibit };
 
+// ── BOOT-COMPILE HELPERS (see start()) ──
+// renderer.compile() (the vendored three.min.js implementation) walks the scene with
+// traverseVisible, so anything invisible at boot is skipped entirely — its program never
+// compiles and its texture never uploads. Floaters 1..N start hidden (see the
+// _setFloaterVisible(f,false) loop above) and the exhibit photo/frame plane materials don't
+// even exist yet (built at first _openExhibit). Both fixes below force the relevant objects
+// temporarily visible / temporarily present for one compile call, then undo it — all behind
+// the splash veil, before the first painted frame.
+
+// Fix: force floaters 1..N visible for the compile call, then restore their EXACT prior
+// visibility. Deliberately does NOT call _setFloaterVisible() to flip them back — that helper
+// also writes f._hidden, which the light pool + trigger targeting depend on; toggling it twice
+// here would be harmless today (they're always hidden at this point) but would silently break
+// if boot order ever changes, so we touch only the same five flags _setFloaterVisible manages
+// (mesh/aura/ring/fShadow/beamCone/floorSpot) and nothing else (e.g. seenHalo is left alone,
+// same as _setFloaterVisible leaves it alone).
+function _bootShowHiddenFloaters() {
+  const prior = [];
+  for (let i = 1; i < floaters.length; i++) {
+    const f = floaters[i];
+    prior.push({
+      f,
+      mesh: f.mesh.visible, aura: f.aura.visible, ring: f.ring.visible, fShadow: f.fShadow.visible,
+      beamCone: f.beamCone ? f.beamCone.visible : undefined,
+      floorSpot: f.floorSpot ? f.floorSpot.visible : undefined,
+    });
+    f.mesh.visible = true;
+    f.aura.visible = true;
+    f.ring.visible = true;
+    f.fShadow.visible = true;
+    if (f.beamCone) f.beamCone.visible = true;
+    if (f.floorSpot) f.floorSpot.visible = true;
+  }
+  return prior;
+}
+function _bootRestoreHiddenFloaters(prior) {
+  for (const p of prior) {
+    p.f.mesh.visible = p.mesh;
+    p.f.aura.visible = p.aura;
+    p.f.ring.visible = p.ring;
+    p.f.fShadow.visible = p.fShadow;
+    if (p.f.beamCone) p.f.beamCone.visible = p.beamCone;
+    if (p.f.floorSpot) p.f.floorSpot.visible = p.floorSpot;
+  }
+}
+
+// Fix: mirror the two exhibit-panel MeshBasicMaterial variants from _openExhibit EXACTLY
+// (map/side/toneMapped/transparent/alphaTest/depthWrite all change the compiled program) on a
+// pair of throwaway 1x1 planes, compile them once, then remove + dispose everything — the
+// programs stay cached in the renderer after the objects are gone.
+function _bootCompilePanelVariants() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 1;
+  const dummyTex = new THREE.CanvasTexture(cv);
+  const geo = new THREE.PlaneGeometry(1, 1);
+  // Photo plane material — matches _openExhibit's `mat` exactly.
+  const photoMat = new THREE.MeshBasicMaterial({ map: dummyTex, side: THREE.DoubleSide, toneMapped: false, transparent: true, opacity: 0 });
+  // Frame plane material — matches _openExhibit's `frameMat` exactly.
+  const frameMat = new THREE.MeshBasicMaterial({ map: dummyTex, transparent: true, side: THREE.DoubleSide, depthWrite: false, alphaTest: 0.01, opacity: 0 });
+  const photoMesh = new THREE.Mesh(geo, photoMat);
+  const frameMesh = new THREE.Mesh(geo, frameMat);
+  scene.add(photoMesh, frameMesh);
+  return { photoMesh, frameMesh, geo, photoMat, frameMat, dummyTex };
+}
+function _bootDisposePanelVariants(h) {
+  scene.remove(h.photoMesh, h.frameMesh);
+  h.geo.dispose();
+  h.photoMat.dispose();
+  h.frameMat.dispose();
+  h.dummyTex.dispose();
+}
+
 // Called by js/main.js after every exhibition module has registered itself.
 export function start() {
   // Seed the progress counter now that every exhibition has registered (at module-eval it was
@@ -2500,7 +2675,20 @@ export function start() {
   // the scene is down to a handful of lights) so the first painted frame and the later room reveal
   // are both hitch-free, and start the loop.
   requestAnimationFrame(() => requestAnimationFrame(() => {
+    // Force the still-hidden floaters (1..N) and the not-yet-built exhibit panel materials into
+    // the compile pass — otherwise their programs cold-compile on _revealFloaters()/first open
+    // instead of here, behind the splash (see the helpers above start()).
+    const _bootFloaterVis = _bootShowHiddenFloaters();
+    const _bootPanelHandles = _bootCompilePanelVariants();
     try { renderer.compile(scene, camera); } catch (e) {}
+    _bootRestoreHiddenFloaters(_bootFloaterVis);
+    _bootDisposePanelVariants(_bootPanelHandles);
+    // compile() only builds shader programs — it doesn't upload textures. Each hidden floater's
+    // emissive map is a CanvasTexture (never loaded async, so nothing else would trigger this
+    // upload) — force it onto the GPU now instead of on the reveal frame. Aura/ring/shadow discs
+    // use flat colors or a texture already uploaded via floater 0 (always visible), so they need
+    // no extra work here.
+    for (let i = 1; i < floaters.length; i++) _initTex(floaters[i].mesh.material.emissiveMap);
     animate();
     // Reveal once the splash has been up ~1s (its bar fills over ~1.05s) and frames are painting.
     const _tick = () => {
@@ -2519,7 +2707,16 @@ function animate() {
   // On mobile: accumulate time and only update/render at ~60fps
   if (isMobile) {
     _mobileAcc += rawDt;
-    if (_mobileAcc < _MOBILE_TARGET) return;
+    // 0.9x tolerance, not a strict >= target: native refresh rates rarely divide evenly into 60,
+    // and a strict threshold rounds DOWN to the next multiple of the target that fits, so 120Hz
+    // (16.7ms steps) needs ~3 steps (~50ms, ~40fps) to clear a 16.7ms target and 90Hz (~11.1ms
+    // steps) needs 2 (~22ms, ~45fps) — both well under the 60fps this cap is supposed to allow.
+    // A true 60Hz panel can also skip-stutter here: its own rawDt jitters a hair under/over target
+    // frame to frame, and a strict >= drops the just-under frames. Loosening the gate to 90% of
+    // target lets the "close enough" frame through on all three cases while still capping ~60fps
+    // overall. Deliberately NOT a leaky/carry accumulator (considered + rejected: that risks
+    // judder and a death-spiral under sustained load) — this only changes the comparison.
+    if (_mobileAcc < _MOBILE_TARGET * 0.9) return;
   }
   const dt = Math.min(isMobile ? _mobileAcc : rawDt, 0.05);
   if (isMobile) _mobileAcc = 0;
@@ -2587,6 +2784,13 @@ function animate() {
   player.position.x = Math.max(-BOUND, Math.min(BOUND, player.position.x));
   player.position.z = Math.max(-BOUND, Math.min(BOUND, player.position.z));
   player.position.y = 0;
+
+  // Heavy warm-up idle gate: true stillness includes camera pan, not just movement — WASD/joystick
+  // already fold into `moving` above, but arrow-key look and a mobile touch-look drag (tLookId set)
+  // don't, so check them explicitly. _heavyCD counts down like iCD (dt-based, not wall-clock).
+  if (moving || keys['ArrowLeft'] || keys['ArrowRight'] || _joy.active || tLookId !== -1) _idleT = 0;
+  else _idleT += dt;
+  if (_heavyCD > 0) _heavyCD -= dt;
 
   // Orb pulse
   const pulse = 1 + Math.sin(t*2.7)*0.06;
@@ -2730,7 +2934,14 @@ function animate() {
     // fire during the tutorial and stutter it. Exhibits can't be opened until the room is revealed
     // anyway, so warming them only once the tutorial ends loses nothing and keeps startup smooth.
     if (roomRevealed) {
-      if (f._photoSpec && !f._photoSpec._loaded && dist2 < EXHIBIT_PRELOAD_R2) _loadExhibitTexturesFor(f._photoSpec);
+      if (f._photoSpec && dist2 < EXHIBIT_PRELOAD_R2) {
+        if (!f._photoSpec._loaded) _loadExhibitTexturesFor(f._photoSpec);
+        // Promote this spec's queued info-card build to the front of _warmHeavy's drain (see
+        // _drainWarmQueue) so a player walking straight at an exhibit still gets it pre-built
+        // instead of paying the ~400ms synchronously at open. Guarded so it's a one-time flag
+        // write, not a per-frame one, once the player is within range.
+        else if (!f._photoSpec._cardUrgent) f._photoSpec._cardUrgent = true;
+      }
       // Generic one-shot preload hook any exhibit can attach to its floater (e.g. the CRT
       // pre-builds its model + textures on approach so its first open is hitch-free).
       if (f._preload && dist2 < EXHIBIT_PRELOAD_R2) { const fn = f._preload; f._preload = null; fn(); }
@@ -2777,12 +2988,20 @@ function animate() {
   // Auto-close exhibit/crate when player walks away from the trigger floater
   _leaveExhibitRadius();
 
-  // Spread queued exhibit warm-up work across frames. Paused while an exhibit is
-  // opening/closing/open so its spin-in animation keeps the full frame budget, and while the
-  // welcome card is open so the heavy card builds stay out of the (visible, translucent) reveal
-  // pause — they resume the instant the card is dismissed. Proximity preload still warms whatever
-  // the player approaches afterwards, so first-open stays hitch-free.
-  if (!exhibitPhase && !activeExhibit && !_welcomeOpen) _drainWarmQueue(moving);
+  // Spread queued exhibit warm-up work across frames. Paused entirely while an exhibit is
+  // opening/closing/open (its spin-in animation keeps the full frame budget), and while the
+  // welcome card's reveal is still animating (revealT < 1) — that fade-in is its own load-in burst,
+  // so judging idleness during it would be premature. Once the reveal settles, though, keep
+  // draining even with the card still up: it's a static DOM overlay, so hitches behind it are
+  // invisible, and visitors spend several seconds reading it — pre-draining the backlog there means
+  // it doesn't all dump the instant they dismiss the card (which is what used to cause the
+  // post-dismiss hitching: every queued unit, including the ~400ms info-card builds, firing on the
+  // first few frames after dismissal). _drainWarmQueue gets the just-measured frame length so it
+  // can back off on a frame that already ran long, and whether the card is open so it can waive the
+  // heavy tier's idle requirement (but not its cooldown) while the visitor is just reading.
+  if (!exhibitPhase && !activeExhibit && (!_welcomeOpen || revealT >= 1)) {
+    _drainWarmQueue(isMobile ? dt : rawDt, _welcomeOpen);
+  }
 
   // Interact (Space / E) and dismiss (Escape — desktop only)
   const eDown = keys['KeyE'] || keys['Space'];
