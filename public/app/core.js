@@ -179,6 +179,305 @@ function _setTexAspect(tex, aspect) {
   tex.userData.aspect = aspect;
 }
 
+// Compute the UV rectangle covering a line of canvas text on an info-card texture, so the
+// carousel click handler can detect a click/tap on it (see the card-link listeners below).
+// `ctx` must already have the final font set; `cx` is the text's centre X and `baselineY`
+// its alphabetic baseline; W,H are the card's LOGICAL canvas size. CanvasTextures default to
+// flipY=true, so canvas (x,y) maps to UV (x/W, 1 - y/H). Returns { u0,v0,u1,v1 } in [0,1],
+// padded so the tap target is a touch larger than the glyphs.
+function _cardTextHotspot(ctx, text, cx, baselineY, W, H) {
+  const tw = ctx.measureText(text).width;
+  const PADX = 9, PADT = 15, PADB = 7;
+  const x0 = cx - tw / 2 - PADX, x1 = cx + tw / 2 + PADX;
+  const yTop = baselineY - PADT, yBot = baselineY + PADB;
+  return { u0: x0 / W, u1: x1 / W, v0: 1 - yBot / H, v1: 1 - yTop / H };
+}
+
+// Draw the Instagram camera glyph (rounded square + lens circle + top-right dot) centred at
+// (cx,cy) within a square of side `s`. Pure canvas — no external SVG to load (the buildless
+// site can't fetch one). Used beside an info-card @handle so it reads unmistakably as Instagram.
+function _drawInstagramGlyph(ctx, cx, cy, s, color) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = Math.max(1, s * 0.11);
+  ctx.lineJoin = 'round';
+  const r = s * 0.28, x = cx - s / 2, y = cy - s / 2;
+  ctx.beginPath();                                   // rounded square body
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + s, y,     x + s, y + s, r);
+  ctx.arcTo(x + s, y + s, x,     y + s, r);
+  ctx.arcTo(x,     y + s, x,     y,     r);
+  ctx.arcTo(x,     y,     x + s, y,     r);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.beginPath();                                   // lens
+  ctx.arc(cx, cy, s * 0.26, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();                                   // top-right dot
+  ctx.arc(x + s * 0.74, y + s * 0.26, s * 0.065, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// Draw a globe glyph (outline + equator + meridian + one parallel) centred at (cx,cy) within a
+// square of side `s`. Pure canvas — denotes a website/reference link beside an info-card label,
+// the website counterpart to the Instagram glyph above.
+function _drawGlobeGlyph(ctx, cx, cy, s, color) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(1, s * 0.09);
+  ctx.lineJoin = 'round';
+  const r = s * 0.46;
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();                  // outline
+  ctx.beginPath(); ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy); ctx.stroke();      // equator
+  ctx.beginPath(); ctx.ellipse(cx, cy, r * 0.46, r, 0, 0, Math.PI * 2); ctx.stroke(); // meridian
+  ctx.beginPath();                                                                    // upper parallel
+  ctx.moveTo(cx - r * 0.86, cy - r * 0.5); ctx.lineTo(cx + r * 0.86, cy - r * 0.5); ctx.stroke();
+  ctx.restore();
+}
+
+// Draw an Instagram link row on an info card: the IG glyph, then the @handle (link-bright +
+// underlined), centred as one block at baseline `y`, with a small "open profile" prompt beneath.
+// Returns the hotspot { u0,v0,u1,v1,url } spanning the glyph + handle so a click/tap anywhere on
+// the row opens the profile. `ctx` font is set internally; W,H are the card's logical size.
+// Pass noPrompt to suppress the per-row prompt (when several link rows share one prompt beneath).
+function _instagramLink(ctx, { handle, url, cx, y, W, H, hint, noPrompt }) {
+  const GS = 13, GAP = 7;                            // glyph side + glyph→text gap
+  ctx.font = '400 12px Georgia, serif';
+  const tw = ctx.measureText(handle).width;
+  const blockW = GS + GAP + tw;
+  const left = cx - blockW / 2;
+  _drawInstagramGlyph(ctx, left + GS / 2, y - 4, GS, 'rgba(255,214,130,0.82)');
+  const textLeft = left + GS + GAP;
+  const prevAlign = ctx.textAlign;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(255,214,130,0.72)';         // brighter than body text so it reads as a link
+  ctx.fillText(handle, textLeft, y);
+  ctx.strokeStyle = 'rgba(255,200,100,0.4)';        // underline cues it's tappable (no hover on mobile)
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(textLeft, y + 4); ctx.lineTo(textLeft + tw, y + 4); ctx.stroke();
+  ctx.textAlign = 'center';
+  if (!noPrompt) {
+    const prompt = hint || (window.matchMedia('(pointer: coarse)').matches
+      ? 'Tap to open profile' : 'Click to open profile');
+    ctx.fillStyle = 'rgba(255,200,100,0.4)';
+    ctx.font = '400 9px Georgia, serif';
+    ctx.fillText(prompt, cx, y + 16);
+  }
+  ctx.textAlign = prevAlign;
+  const PADX = 9, PADT = 15, PADB = 7;
+  return {
+    u0: (left - PADX) / W, u1: (left + blockW + PADX) / W,
+    v0: 1 - (y + PADB) / H, v1: 1 - (y - PADT) / H, url,
+  };
+}
+
+// Draw a website/reference link row on an info card: the globe glyph, then `label` (link-bright +
+// underlined), centred as one block at baseline `y`, with an optional "open" prompt beneath. The
+// website counterpart to _instagramLink — same geometry + hotspot, so a click/tap anywhere on the
+// row opens `url`. Pass noPrompt when several link rows share one prompt beneath.
+function _websiteLink(ctx, { label, url, cx, y, W, H, hint, noPrompt }) {
+  const GS = 13, GAP = 7;                            // glyph side + glyph→text gap
+  ctx.font = '400 12px Georgia, serif';
+  const tw = ctx.measureText(label).width;
+  const blockW = GS + GAP + tw;
+  const left = cx - blockW / 2;
+  _drawGlobeGlyph(ctx, left + GS / 2, y - 4, GS, 'rgba(255,214,130,0.82)');
+  const textLeft = left + GS + GAP;
+  const prevAlign = ctx.textAlign;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(255,214,130,0.72)';         // brighter than body text so it reads as a link
+  ctx.fillText(label, textLeft, y);
+  ctx.strokeStyle = 'rgba(255,200,100,0.4)';        // underline cues it's tappable (no hover on mobile)
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(textLeft, y + 4); ctx.lineTo(textLeft + tw, y + 4); ctx.stroke();
+  ctx.textAlign = 'center';
+  if (!noPrompt) {
+    const prompt = hint || (window.matchMedia('(pointer: coarse)').matches
+      ? 'Tap to open' : 'Click to open');
+    ctx.fillStyle = 'rgba(255,200,100,0.4)';
+    ctx.font = '400 9px Georgia, serif';
+    ctx.fillText(prompt, cx, y + 16);
+  }
+  ctx.textAlign = prevAlign;
+  const PADX = 9, PADT = 15, PADB = 7;
+  return {
+    u0: (left - PADX) / W, u1: (left + blockW + PADX) / W,
+    v0: 1 - (y + PADB) / H, v1: 1 - (y - PADT) / H, url,
+  };
+}
+
+// Build an info card in a tall PORTRAIT layout for mobile. All five photo exhibits share one
+// landscape card template (kicker → title → optional tagline → byline → body → credits → IG
+// handles) baked at 512×384; fit to a phone screen at focus, that landscape card fills only the
+// width and reads tiny (it's short on a 9:16+ viewport). On mobile each exhibit instead calls this
+// with a small content spec, producing a 9:16 card that fills the portrait viewport with large
+// type. Same warm border/vignette/corner treatment as the landscape card, scaled up. The engine's
+// outer frame + focus fill come for free via the texture's portrait aspect (set on userData).
+// spec: { kicker?, title:[lines], titleSize?, tagline?, byline?, body?:[lines], credits?,
+//         handles?:[{handle,url}], links?:[{label,url}] }. Returns a CanvasTexture with
+//         userData.{aspect,hotspots}. handles render with the IG glyph, links with the globe glyph.
+function _buildInfoCardPortrait(spec) {
+  const W = 600, H = 1066;          // 9:16 — fills a phone screen at focus
+  const SS = 2;                     // 1200×2132 backing — crisp at full-screen focus
+  const cv = document.createElement('canvas');
+  cv.width = W * SS; cv.height = H * SS;
+  const ctx = cv.getContext('2d');
+  ctx.scale(SS, SS);
+
+  // ── backing + vignette ──
+  ctx.fillStyle = 'rgb(4,2,1)';
+  ctx.fillRect(0, 0, W, H);
+  const vg = ctx.createRadialGradient(W/2, H/2, 60, W/2, H/2, H * 0.62);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.55)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, W, H);
+
+  // ── borders + corner accents ──
+  const BM = 22;
+  ctx.strokeStyle = 'rgba(255,200,100,0.32)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(BM, BM, W - BM*2, H - BM*2);
+  ctx.strokeStyle = 'rgba(255,200,100,0.1)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(BM+6, BM+6, W-BM*2-12, H-BM*2-12);
+
+  const CL = 44, F = BM;
+  ctx.shadowColor = 'rgba(255,220,120,1)';
+  ctx.shadowBlur = 14;
+  ctx.strokeStyle = 'rgba(255,240,160,0.9)';
+  ctx.lineWidth = 2.2;
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(F+CL,F);     ctx.lineTo(F,F);     ctx.lineTo(F,F+CL);     ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(W-F-CL,F);   ctx.lineTo(W-F,F);   ctx.lineTo(W-F,F+CL);   ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(W-F,H-F-CL); ctx.lineTo(W-F,H-F); ctx.lineTo(W-F-CL,H-F); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(F+CL,H-F);   ctx.lineTo(F,H-F);   ctx.lineTo(F,H-F-CL);   ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  const cx = W / 2;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+
+  // ── flowing vertical layout: collect blocks (gapBefore = px from the previous baseline to this
+  // one + a render fn taking the final baseline y), measure the total, then centre the block ──
+  const TITLE = spec.titleSize || 42;
+  const hotspots = [];
+  const items = [];
+  const push = (gap, render) => items.push({ gap, render });
+
+  if (spec.kicker) push(0, (y) => {
+    ctx.fillStyle = 'rgba(255,200,100,0.42)';
+    ctx.font = '400 19px Georgia, serif';
+    ctx.fillText(spec.kicker, cx, y);
+  });
+
+  spec.title.forEach((t, i) => push(i === 0 ? (spec.kicker ? 56 : 0) : Math.round(TITLE * 1.2), (y) => {
+    ctx.fillStyle = 'rgba(255,238,175,0.98)';
+    ctx.font = `400 ${TITLE}px Georgia, serif`;
+    ctx.shadowColor = 'rgba(255,200,80,0.18)';
+    ctx.shadowBlur = 18;
+    ctx.fillText(t, cx, y);
+    ctx.shadowBlur = 0;
+  }));
+
+  if (spec.tagline) push(40, (y) => {
+    ctx.fillStyle = 'rgba(255,220,150,0.62)';
+    ctx.font = 'italic 400 20px Georgia, serif';
+    ctx.fillText(spec.tagline, cx, y);
+  });
+
+  push(46, (y) => {                                   // title divider
+    ctx.strokeStyle = 'rgba(255,200,100,0.22)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(cx - 170, y); ctx.lineTo(cx + 170, y); ctx.stroke();
+  });
+
+  if (spec.byline) push(46, (y) => {
+    ctx.fillStyle = 'rgba(255,220,150,0.82)';
+    ctx.font = '400 23px Georgia, serif';
+    ctx.fillText(spec.byline, cx, y);
+  });
+
+  (spec.body || []).forEach((t, i) => push(i === 0 ? 56 : 38, (y) => {
+    ctx.fillStyle = 'rgba(255,210,135,0.7)';
+    ctx.font = '400 24px Georgia, serif';
+    ctx.fillText(t, cx, y);
+  }));
+
+  if (spec.credits) push(62, (y) => {
+    ctx.fillStyle = 'rgba(255,200,100,0.52)';
+    ctx.font = '400 18px Georgia, serif';
+    ctx.fillText(spec.credits, cx, y);
+  });
+
+  push(42, (y) => {                                   // lower divider
+    ctx.strokeStyle = 'rgba(255,200,100,0.14)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(cx - 150, y); ctx.lineTo(cx + 150, y); ctx.stroke();
+  });
+
+  // Link row(s) — IG handles + website links, stacked vertically (one per line) so each is a
+  // comfortable tap target on a phone; a single prompt sits beneath the last. Larger glyph/text
+  // than the landscape helpers. Hotspots are recorded at the FINAL (centred) baseline.
+  const GS = 22, GAP = 11;
+  const drawRow = (row, y) => {
+    ctx.font = '400 22px Georgia, serif';
+    const tw = ctx.measureText(row.label).width;
+    const blockW = GS + GAP + tw;
+    const left = cx - blockW / 2;
+    if (row.kind === 'web') _drawGlobeGlyph(ctx, left + GS / 2, y - 7, GS, 'rgba(255,214,130,0.82)');
+    else _drawInstagramGlyph(ctx, left + GS / 2, y - 7, GS, 'rgba(255,214,130,0.82)');
+    const textLeft = left + GS + GAP;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(255,214,130,0.74)';
+    ctx.fillText(row.label, textLeft, y);
+    ctx.strokeStyle = 'rgba(255,200,100,0.4)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(textLeft, y + 7); ctx.lineTo(textLeft + tw, y + 7); ctx.stroke();
+    ctx.textAlign = 'center';
+    const PADX = 16, PADT = 28, PADB = 16;            // generous — finger-sized tap target
+    hotspots.push({
+      u0: (left - PADX) / W, u1: (left + blockW + PADX) / W,
+      v0: 1 - (y + PADB) / H, v1: 1 - (y - PADT) / H, url: row.url,
+    });
+  };
+  const rows = [
+    ...(spec.handles || []).map((h) => ({ kind: 'ig', label: h.handle, url: h.url })),
+    ...(spec.links || []).map((l) => ({ kind: 'web', label: l.label, url: l.url })),
+  ];
+  rows.forEach((r, i) => push(i === 0 ? 58 : 52, (y) => drawRow(r, y)));
+
+  if (rows.length) push(32, (y) => {
+    ctx.fillStyle = 'rgba(255,200,100,0.4)';
+    ctx.font = '400 15px Georgia, serif';
+    ctx.fillText(rows.length > 1 ? 'Tap a link to open' : 'Tap to open', cx, y);
+  });
+
+  let total = 0;
+  for (const it of items) total += it.gap;            // first baseline → last baseline
+  let y = (H - total) / 2;                             // centre the block vertically
+  for (const it of items) { y += it.gap; it.render(y); }
+
+  const tex = new THREE.CanvasTexture(cv);
+  // Trilinear mipmaps + anisotropy. In the carousel (pre-focus) the card is displayed only ~275 CSS
+  // px wide, so its 1200px texture is minified ~2x; plain LinearFilter samples just two texels and
+  // smears the small body type into an unreadable blur. Mipmaps give a properly downsampled chain so
+  // the text stays legible at any size/angle, and anisotropy keeps it crisp on the tilted orbit cards.
+  // WebGL2 (every target device) mipmaps this NPOT canvas in place — no power-of-two resize, no
+  // softening; only the legacy WebGL1 fallback would rescale it (still better than the aliased blur).
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = MAX_ANISO;
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.userData = tex.userData || {};                  // fresh textures can have undefined userData here
+  tex.userData.aspect = W / H;                        // portrait — _ensureCardTex defers to this
+  tex.userData.hotspots = hotspots;
+  return tex;
+}
+
 function _fitExhibitSize(aspect) {
   let w = EXHIBIT_W, h = w / aspect;
   if (h > EXHIBIT_H) { h = EXHIBIT_H; w = h * aspect; }
@@ -216,6 +515,64 @@ function _initTex(t) {
 const _scheduleIdle = (fn) =>
   (window.requestIdleCallback ? requestIdleCallback(() => fn(), { timeout: 1000 }) : setTimeout(fn, 60));
 
+// Exhibit warm-up work — supersampled canvas builds + synchronous GPU uploads
+// (renderer.initTexture) — is queued and drained from animate() instead of firing whenever it
+// finishes decoding, so several completing at once can't stack into one long frame. Two tiers:
+//   • _warmQueue (photos/frames, ~light): drained ONE unit/frame, but skipped entirely on any
+//     frame that just ran long (see the frameDt check below) so the backlog can never stack onto
+//     a frame that's already struggling.
+//   • _warmHeavy (the 2048px info-card build, ~400ms): drained only once the visitor has been
+//     truly idle — no WASD/joystick movement AND no camera pan (arrow keys / touch-look drag) —
+//     for _HEAVY_IDLE_S, and only after the recovery cooldown from the previous heavy unit has
+//     expired, so consecutive ~400ms builds can't land back-to-back. While the welcome card is
+//     open the idle requirement is waived (the visitor is reading it, so input state doesn't
+//     matter) but the cooldown still applies. If an exhibit is opened before its card warms, the
+//     panel builder (_ensureCardTex at open) still produces it on demand.
+//     Urgency promotion: a player who walks straight at an exhibit never accrues _HEAVY_IDLE_S of
+//     stillness, so their card would otherwise still be unbuilt at open. The proximity pass (see
+//     EXHIBIT_PRELOAD_R2 in the floater loop) flags a loaded spec's entry with spec._cardUrgent
+//     once the player is close; the drain below looks for an urgent entry FIRST and, if found,
+//     runs it regardless of the idle gate (the frame-budget backpressure + _heavyCD cooldown
+//     still apply), instead of only ever draining the head of the queue.
+// This changes only WHEN warm-up runs, never what gets warmed — the look is unaffected.
+const _warmQueue = [];
+const _warmHeavy = []; // entries: { spec, fn } — spec is null for non-card heavy units, if any
+const _enqueueWarm      = (fn) => { _warmQueue.push(fn); };
+const _enqueueWarmHeavy = (spec, fn) => { _warmHeavy.push({ spec, fn }); };
+
+// Idle tracking for the heavy tier — reset to 0 by any movement/camera-pan input in animate();
+// counts dt upward otherwise. _heavyCD is a post-drain recovery cooldown (dt-counted, like iCD).
+const _HEAVY_IDLE_S = 1.25;
+const _HEAVY_COOLDOWN_S = 0.5;
+let _idleT = 0;
+let _heavyCD = 0;
+let _drainSkip = 0;
+
+// frameDt is the just-measured frame length (rawDt desktop, dt mobile — see the call site) so a
+// frame that already ran long can't have more work piled onto it. welcomeOpen waives the idle
+// requirement (not the cooldown) for the pre-drain-behind-the-card policy above.
+function _drainWarmQueue(frameDt, welcomeOpen) {
+  // Back off when the frame just ran long — but never starve: a device that sits chronically
+  // over budget (steady sub-45fps) still drains one unit every ~15 frames, otherwise the queue
+  // would wait forever and the whole backlog would land at first exhibit open instead.
+  if (frameDt > 0.022 && ++_drainSkip < 15) return;
+  _drainSkip = 0;
+  if (_warmQueue.length) { const fn = _warmQueue.shift(); try { fn(); } catch (e) {} return; }
+  if (_heavyCD > 0 || !_warmHeavy.length) return;
+  // Urgency promotion: an approaching player's exhibit jumps the queue (still gated by the
+  // backpressure check above and the cooldown below) instead of waiting for the idle gate.
+  const urgentIdx = _warmHeavy.findIndex(e => e.spec && e.spec._cardUrgent);
+  if (urgentIdx !== -1) {
+    const { fn } = _warmHeavy[urgentIdx];
+    _warmHeavy.splice(urgentIdx, 1);
+    try { fn(); } finally { _heavyCD = _HEAVY_COOLDOWN_S; }
+    return;
+  }
+  if (!welcomeOpen && _idleT < _HEAVY_IDLE_S) return;
+  const { fn } = _warmHeavy.shift();
+  try { fn(); } finally { _heavyCD = _HEAVY_COOLDOWN_S; }
+}
+
 
 
 // Pre-build the framed-panel's GPU resources once the photo's aspect is known:
@@ -237,7 +594,11 @@ function _warmExhibitPanel(tex) {
 function _ensureCardTex(spec) {
   if (!spec.cardTex && spec._cardFactory) {
     spec.cardTex = spec._cardFactory();
-    _setTexAspect(spec.cardTex, spec.cardAspect || 512 / 384);
+    // The factory may already set its own aspect (the mobile portrait card does); only fall back
+    // to the spec/landscape default when it hasn't, so the portrait card's frame + focus fill fit.
+    if (!(spec.cardTex.userData && spec.cardTex.userData.aspect)) {
+      _setTexAspect(spec.cardTex, spec.cardAspect || 512 / 384);
+    }
     _initTex(spec.cardTex);
   }
   return spec.cardTex;
@@ -249,15 +610,25 @@ function _ensureCardTex(spec) {
 function _loadExhibitTexturesFor(ex) {
   if (!ex || ex._loaded) return;
   ex._loaded = true;
-  _scheduleIdle(() => _warmExhibitPanel(_ensureCardTex(ex)));
+  _enqueueWarmHeavy(ex, () => _warmExhibitPanel(_ensureCardTex(ex)));
+  // Each photo's warm-up is two separate queue units (GPU upload, then the frame-texture build +
+  // upload) rather than one — _warmExhibitPanel did both in a single call, which made every light
+  // unit cost twice what the "one light unit/frame" budget assumed.
+  const _enqueuePhotoWarm = (tex) => {
+    _enqueueWarm(() => _initTex(tex));
+    _enqueueWarm(() => {
+      const { w, h } = _fitExhibitSize(_texAspect(tex));
+      _initTex(_getExhibitFrameTex(w, h));
+    });
+  };
   ex.textures = ex.paths.map(path => {
     const tex = _configExhibitTex(_texLoader.load(path, img => {
       _setTexAspect(tex, img.width / img.height);
-      _scheduleIdle(() => _warmExhibitPanel(tex));
+      _enqueuePhotoWarm(tex);
     }));
     if (tex.image && tex.image.width) {
       _setTexAspect(tex, tex.image.width / tex.image.height);
-      _scheduleIdle(() => _warmExhibitPanel(tex));
+      _enqueuePhotoWarm(tex);
     }
     return tex;
   });
@@ -286,17 +657,33 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
 scene.fog = new THREE.FogExp2(0x000000, 0.032);
 
-const isMobile = window.matchMedia('(pointer: coarse)').matches;
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+// Mobile = coarse primary pointer AND no fine pointer anywhere. The `any-pointer: fine`
+// guard keeps touchscreen desktops/laptops (mouse + touch) on the full-quality path.
+// `?mobile=1` / `?desktop=1` force a mode for local testing.
+const _qp = new URLSearchParams(location.search);
+const _qpMode = _qp.get('mobile') === '1' ? true : _qp.get('desktop') === '1' ? false : null;
+const isMobile = _qpMode != null ? _qpMode
+  : window.matchMedia('(pointer: coarse)').matches
+    && !window.matchMedia('(any-pointer: fine)').matches;
+// powerPreference: pick the discrete GPU on dual-GPU laptops (no visual change, pure throughput).
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 // Adaptive resolution scaling — DPR is tuned at runtime to hold ~60fps (see animate()).
-// Start at full resolution; the governor backs off only if a device can't sustain 60fps.
 // Mobile floor is held at 1.5 so a transient FPS dip never drops to a blurry 1.0.
 const MIN_DPR = isMobile ? 1.5 : 1.0;
 const MAX_DPR = Math.min(window.devicePixelRatio, isMobile ? 2.0 : 2);
-let curDPR = MAX_DPR;
+// Soft-start: open slightly below full resolution so the heaviest first second (compile + first
+// GPU-warmed frames) never drops frames, then the governor climbs to MAX_DPR within ~1s once the
+// frame rate is steady. Barely perceptible behind the ~1s splash veil.
+let curDPR = Math.max(MIN_DPR, MAX_DPR - 0.4);
 // While an exhibit card is open the viewer studies the photos head-on, so we push
 // the framebuffer to full resolution and pause the adaptive downscaler (see animate()).
 const EXHIBIT_DPR = MAX_DPR;
+// At FOCUS (one card pulled up 1:1) the scene is near-static — a single quad over a dimmed,
+// frozen room with DRS paused — so we can afford the device's NATIVE pixel ratio even on mobile,
+// where the roaming cap (MAX_DPR=2) would otherwise minify the ~1200px card texture into a ~740px
+// region and let the browser upscale it back (jagged text + blur). Capped at 3 so a 4x-DPR panel
+// can't allocate a runaway framebuffer. Desktop keeps the cap at 2.
+const EXHIBIT_FOCUS_DPR = Math.min(window.devicePixelRatio || 1, isMobile ? 3 : 2);
 let _savedDPR = curDPR;
 renderer.setPixelRatio(curDPR);
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -313,7 +700,7 @@ const camera = new THREE.PerspectiveCamera(65, window.innerWidth/window.innerHei
 // ── FLOOR ──
 const floorTex = new THREE.TextureLoader().load('tile.webp', t => _initTex(t));
 floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
-floorTex.repeat.set(4.5, 4.5);
+floorTex.repeat.set(6, 6);
 floorTex.generateMipmaps = true;
 floorTex.minFilter = THREE.LinearMipmapLinearFilter;
 floorTex.magFilter = THREE.LinearFilter;
@@ -328,7 +715,7 @@ scene.add(floor);
 // ── ROOM WALLS + CEILING (no bottom face) ──
 const wallTex = new THREE.TextureLoader().load('tile.webp', t => _initTex(t));
 wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping;
-wallTex.repeat.set(3.8, 3);
+wallTex.repeat.set(5, 3);
 wallTex.generateMipmaps = true;
 wallTex.minFilter = THREE.LinearMipmapLinearFilter;
 wallTex.magFilter = THREE.LinearFilter;
@@ -494,18 +881,22 @@ _fShadowCtx.fillStyle = _fShadowGrad;
 _fShadowCtx.fillRect(0,0,64,64);
 const _floaterShadowTex = new THREE.CanvasTexture(_fShadowCanvas);
 
-// Mobile floor light pool — soft radial disc under each beam (always visible at any distance).
-const _fSpotCanvas = document.createElement('canvas');
-_fSpotCanvas.width = _fSpotCanvas.height = 128;
-const _fSpotCtx = _fSpotCanvas.getContext('2d');
-const _fSpotGrad = _fSpotCtx.createRadialGradient(64, 64, 0, 64, 64, 64);
-_fSpotGrad.addColorStop(0,   'rgba(255,255,255,0.42)');
-_fSpotGrad.addColorStop(0.45,'rgba(255,255,255,0.16)');
-_fSpotGrad.addColorStop(0.8, 'rgba(255,255,255,0.04)');
-_fSpotGrad.addColorStop(1,   'rgba(255,255,255,0)');
-_fSpotCtx.fillStyle = _fSpotGrad;
-_fSpotCtx.fillRect(0, 0, 128, 128);
-const _floaterSpotTex = new THREE.CanvasTexture(_fSpotCanvas);
+// Mobile-only: soft radial floor disc that stands in for a real beam SpotLight (mobile uses the
+// cheap fake-beam path; desktop uses real per-floater SpotLights and never references this).
+let _floaterSpotTex = null;
+if (isMobile) {
+  const _fSpotCanvas = document.createElement('canvas');
+  _fSpotCanvas.width = _fSpotCanvas.height = 128;
+  const _fSpotCtx = _fSpotCanvas.getContext('2d');
+  const _fSpotGrad = _fSpotCtx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  _fSpotGrad.addColorStop(0,   'rgba(255,255,255,0.42)');
+  _fSpotGrad.addColorStop(0.45,'rgba(255,255,255,0.16)');
+  _fSpotGrad.addColorStop(0.8, 'rgba(255,255,255,0.04)');
+  _fSpotGrad.addColorStop(1,   'rgba(255,255,255,0)');
+  _fSpotCtx.fillStyle = _fSpotGrad;
+  _fSpotCtx.fillRect(0, 0, 128, 128);
+  _floaterSpotTex = new THREE.CanvasTexture(_fSpotCanvas);
+}
 
 const floaterData = [
   { pos:[   0,1.1,    0], geo:new THREE.OctahedronGeometry(0.32),         color:0xffcc44, em:0xff8800, tex:'rune',   msg:"[ROOM OPENED]" },
@@ -519,22 +910,56 @@ const floaterData = [
   { pos:[ -12,1.2,    0], geo:new THREE.TorusKnotGeometry(0.14,0.05,64,8), color:0xff99cc, em:0xcc3388, tex:'weave',   msg:"[EXHIBIT PIECE TRIGGERED]" },
 ];
 
+// ── SEEN MARKER (EYE) ──
+// A small glowing eye — a circle (iris) inside a wide oval — that hovers above an exhibit
+// the visitor has already opened, so completed pieces can be spotted from across the room
+// ("seen this"). A Sprite (always camera-facing) keeps it legible from any angle; one shared
+// texture, per-floater material so each can fade in on its own. Built for every floater but
+// only ever shown for visited exhibits (floater 0 / the welcome piece is never "seen").
+const _seenHaloTex = (() => {
+  const W = 128, H = 72, cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const c = cv.getContext('2d'), cx = W / 2, cy = H / 2;
+  c.shadowColor = 'rgba(255,210,120,0.9)';
+  // Eye outline — a wide oval
+  c.shadowBlur = 8;
+  c.strokeStyle = 'rgba(255,228,150,0.92)';
+  c.lineWidth = 3;
+  c.beginPath();
+  c.ellipse(cx, cy, W * 0.42, H * 0.36, 0, 0, Math.PI * 2);
+  c.stroke();
+  // Iris — a circle inside, with a soft fill
+  c.shadowBlur = 6;
+  c.lineWidth = 2.5;
+  c.beginPath();
+  c.arc(cx, cy, H * 0.22, 0, Math.PI * 2);
+  c.stroke();
+  c.shadowBlur = 0;
+  c.fillStyle = 'rgba(255,225,150,0.22)';
+  c.fill();
+  // Pupil — bright centre dot
+  c.beginPath();
+  c.arc(cx, cy, H * 0.08, 0, Math.PI * 2);
+  c.fillStyle = 'rgba(255,242,185,0.95)';
+  c.fill();
+  return new THREE.CanvasTexture(cv);
+})();
+
 const floaters = [];
 floaterData.forEach(fd => {
-  // Main mesh — procedural emissive texture, built SYNCHRONOUSLY here (like the single-file
-  // build) so the material is final before the first frame. The previous version deferred the
-  // texture to requestIdleCallback and swapped it in with material.needsUpdate=true; each of
-  // those 9 swaps forced a material re-init on the next render, which showed up as recurring
-  // GPU stalls all through the first ~1.5s of the experience. One cheap upfront build (64px)
-  // costs a few ms during module-eval (before anything is on screen) and removes all of that.
-  // MeshStandardMaterial on both platforms (no MeshPhysicalMaterial clearcoat) keeps the
-  // one-time shader compile short.
-  const _matOpts = {
+  // Main mesh — procedural emissive texture, built SYNCHRONOUSLY here so the material is final
+  // before the first frame (deferring + needsUpdate swaps caused GPU stalls). DESKTOP uses
+  // MeshPhysicalMaterial with clearcoat for the rich single-file look; MOBILE uses the cheaper
+  // MeshStandardMaterial (no clearcoat) — clearcoat is the most expensive program to compile and
+  // barely visible on small emissive objects, so it stays off the mobile path.
+  const _matCommon = {
     color:fd.color, emissive:fd.em, emissiveIntensity:1.4,
     emissiveMap: makeFloaterTex(fd.tex),
     roughness:0.12, metalness:0.55
   };
-  const mesh = new THREE.Mesh(fd.geo, new THREE.MeshStandardMaterial(_matOpts));
+  const mesh = new THREE.Mesh(fd.geo, isMobile
+    ? new THREE.MeshStandardMaterial(_matCommon)
+    : new THREE.MeshPhysicalMaterial({ ..._matCommon, clearcoat:0.45, clearcoatRoughness:0.15 }));
   mesh.position.set(...fd.pos);
   scene.add(mesh);
 
@@ -574,27 +999,50 @@ floaterData.forEach(fd => {
   fShadow.renderOrder = 2;
   scene.add(fShadow);
 
-  // No dedicated per-floater point light on either platform. A small shared pool (created
-  // below) lights only the nearest few floaters — 9 dedicated lights bloated every lit
-  // shader (NUM_POINT_LIGHTS=12 with the 3 orb lights) and pushed renderer.compile() past
-  // a second on integrated GPUs. The pool gives near-identical results for ~3-4 lights.
-  floaters.push({ mesh, aura, ring, fShadow, light:null, color:fd.color, message:fd.msg, baseY:fd.pos[1], phase:Math.random()*Math.PI*2, rotSpeed:(Math.random()-0.5)*0.02+0.015, texType:fd.tex });
+  // Floater dynamic lights are POOLED on every platform now (see the shared pools below): a fixed
+  // handful of lights repositioned each frame to the nearest floaters, instead of one light per
+  // object. Floaters sit 11+ units apart while a floater light reaches only ~4.5 units, so the
+  // nearest few read identically to one-per-floater — at a fraction of the per-pixel shading cost
+  // and a far shorter renderer.compile().
+  // Seen-marker eye — hovers above the piece; hidden until the exhibit is visited (toggled
+  // in the floater loop from f._seen). Own material so it can fade in independently. Scale
+  // keeps the texture's wide-oval aspect (128:72) so the eye isn't squashed.
+  const seenHalo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: _seenHaloTex, color: 0xffe6a0, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, depthTest: true
+  }));
+  seenHalo.scale.set(0.34, 0.19, 1.0);
+  seenHalo.position.set(fd.pos[0], fd.pos[1] + 0.7, fd.pos[2]);
+  seenHalo.visible = false;
+  scene.add(seenHalo);
+
+  floaters.push({ mesh, aura, ring, fShadow, seenHalo, color:fd.color, message:fd.msg, baseY:fd.pos[1], phase:Math.random()*Math.PI*2, rotSpeed:(Math.random()-0.5)*0.02+0.015, texType:fd.tex });
 });
 
-// Shared point-light pool (both platforms) — repositioned each frame to the nearest floaters,
-// so we pay for a fixed handful of dynamic lights instead of one per object regardless of how
-// many exist. Desktop gets 4 (a touch richer), mobile 3. Fewer lights = a far shorter
-// renderer.compile() and a much cheaper per-pixel BRDF on integrated GPUs.
-const FLOATER_LIGHT_POOL = isMobile ? 3 : 4;
+// Shared floater light pools — a fixed handful of lights repositioned each frame to the nearest
+// floaters (see the loop), instead of one light per object. This keeps NUM_*_LIGHTS — and so the
+// per-pixel shading cost (the dominant cost when panning) and the renderer.compile() time — low.
+// Sizing is visually safe: floaters are 11+ units apart and a floater light reaches only ~4.5
+// units, so the nearest few read identically to per-floater lights. Desktop also pools real
+// SpotLights for the beam floor-splash; mobile keeps its cheaper textured floor discs (spot pool
+// stays empty there). These are the one tuning knob if more GPU headroom is ever needed.
+const FLOATER_POINT_POOL = isMobile ? 3 : 4;
+const FLOATER_SPOT_POOL  = isMobile ? 0 : 4;
 const _poolLights = [];
-for (let i = 0; i < FLOATER_LIGHT_POOL; i++) {
+for (let i = 0; i < FLOATER_POINT_POOL; i++) {
   const pl = new THREE.PointLight(0xffffff, 0, 4.5, 2);
   scene.add(pl);
   _poolLights.push(pl);
 }
-// Reusable nearest-floater list for the light pool — refilled allocation-free each frame
-// inside the main floater loop (replaces a per-frame filter().slice().sort()).
-const _poolNearest = new Array(_poolLights.length).fill(null);
+const _poolSpots = [];
+for (let i = 0; i < FLOATER_SPOT_POOL; i++) {
+  const sp = new THREE.SpotLight(0xffffff, 0, 18, Math.PI / 11, 0.25, 1.5);
+  sp.position.set(0, 13, 0);
+  scene.add(sp); scene.add(sp.target);
+  _poolSpots.push(sp);
+}
+// Reusable nearest-floater list for the pools — refilled allocation-free each frame.
+const _poolNearest = new Array(Math.max(_poolLights.length, _poolSpots.length)).fill(null);
 
 // ── DARK ROOM INITIAL STATE ──
 // All floaters start invisible; the beam + reveal animation will bring them in
@@ -602,8 +1050,11 @@ floaters.forEach(f => {
   f.mesh.material.emissiveIntensity = 0;
   f.aura.material.opacity = 0;
   f.ring.material.opacity = 0;
-  if (f.light) f.light.intensity = 0;
 });
+
+// Volumetric-cone opacity for the soft additive glow that sells each beam shape (restored
+// to the original single-file value; the brightness now comes from real SpotLights again).
+const BEAM_CONE_OPACITY = 0.045;
 
 // ── BEAM OF LIGHT on first floater (octahedron) ──
 const beamLight = new THREE.SpotLight(0xfff5d0, 6.0, 18, Math.PI / 11, 0.25, 1.5);
@@ -618,7 +1069,7 @@ scene.add(beamLight.target);
 const beamCone = new THREE.Mesh(
   new THREE.CylinderGeometry(0.05, 2.64, 9, 24, 1, true),
   new THREE.MeshBasicMaterial({
-    color: 0xfff8d0, transparent: true, opacity: 0.045,
+    color: 0xfff8d0, transparent: true, opacity: BEAM_CONE_OPACITY,
     side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false
   })
 );
@@ -626,12 +1077,11 @@ beamCone.position.set(0, 4.5, 0);  // midpoint between source (y=9) and floor (y
 scene.add(beamCone);
 
 // ── BEAMS OF LIGHT on remaining floaters (fade in after room reveals) ──
-// Both platforms: volumetric cone + soft floor disc per floater (no per-floater SpotLight).
-// Only the central octahedron keeps a real SpotLight (beamLight above) — the other 8 spotlights
-// cost a full per-pixel shadow-less spot term in every lit shader (NUM_SPOT_LIGHTS=9) and roughly
-// doubled renderer.compile(); the additive cone + textured floor disc reproduce the look for free.
-const BEAM_CONE_OPACITY = 0.045;
-const BEAM_FLOOR_SPOT_OPACITY = isMobile ? 0.28 : 0.2;
+// Every floater gets an always-on volumetric cone (the visible shaft). The real floor-splash light
+// is POOLED: desktop drives a few shared SpotLights onto the nearest floaters (so NUM_SPOT_LIGHTS
+// stays small); mobile uses a textured floor disc and no per-floater spot. Only the central
+// octahedron keeps its own dedicated SpotLight (beamLight, above).
+const BEAM_FLOOR_SPOT_OPACITY = 0.28; // mobile floor-disc brightness
 floaters.forEach((f, i) => {
   if (i === 0) return; // first floater's beam already created above
   const px = floaterData[i].pos[0], pz = floaterData[i].pos[2];
@@ -647,19 +1097,76 @@ floaters.forEach((f, i) => {
   cone.position.set(px, 6.5, pz);
   scene.add(cone);
   f.beamCone = cone;
-  const floorSpot = new THREE.Mesh(
-    new THREE.CircleGeometry(3.55, 24),
-    new THREE.MeshBasicMaterial({
-      map: _floaterSpotTex, color: col, transparent: true, opacity: 0,
-      depthWrite: false, depthTest: true, blending: THREE.NormalBlending
-    })
-  );
-  floorSpot.rotation.x = -Math.PI / 2;
-  floorSpot.position.set(px, 0.003, pz);
-  floorSpot.renderOrder = 1;
-  scene.add(floorSpot);
-  f.floorSpot = floorSpot;
+  // Desktop's per-floater beam floor-splash now comes from the shared SpotLight pool (the nearest
+  // few floaters get a real spot). Mobile keeps its cheap textured floor disc.
+  if (isMobile) {
+    const floorSpot = new THREE.Mesh(
+      new THREE.CircleGeometry(3.55, 24),
+      new THREE.MeshBasicMaterial({
+        map: _floaterSpotTex, color: col, transparent: true, opacity: 0,
+        depthWrite: false, depthTest: true, blending: THREE.NormalBlending
+      })
+    );
+    floorSpot.rotation.x = -Math.PI / 2;
+    floorSpot.position.set(px, 0.003, pz);
+    floorSpot.renderOrder = 1;
+    scene.add(floorSpot);
+    f.floorSpot = floorSpot;
+  }
 });
+
+// On load only the central welcome object (floater 0) is visible and interactable — every other
+// exhibition floater starts fully hidden (mesh/aura/ring/shadow/beam off, and _hidden excludes it
+// from trigger targeting + the light pool). Interacting with floater 0 reveals the rest of the
+// room (see _revealFloaters). Floater 0 itself is never hidden — it's spotlit by the central beam.
+for (let i = 1; i < floaters.length; i++) _setFloaterVisible(floaters[i], false);
+
+// ══════════════════════════════════════════
+//  WAYPOINT ARROW (tutorial guidance)
+// ══════════════════════════════════════════
+// A glowing compass arrow that hovers above the orb during the "move towards the centre object"
+// step (tutorial stage 3) and rotates to point at the central welcome object — a video-game-style
+// waypoint so the visitor knows which way to head. Amber emissive + additive aura + gentle bob and
+// pulse keep it in the room's palette (it borrows floater 0's exact colours). Built once here;
+// faded in/out and disposed from the loop once the visitor arrives (see the _wayArrow block below).
+const _wayShape = new THREE.Shape();
+_wayShape.moveTo(0, 0.30);       // tip
+_wayShape.lineTo(0.26, 0.02);    // right barb
+_wayShape.lineTo(0.11, 0.02);    // right shoulder
+_wayShape.lineTo(0.11, -0.28);   // right tail
+_wayShape.lineTo(-0.11, -0.28);  // left tail
+_wayShape.lineTo(-0.11, 0.02);   // left shoulder
+_wayShape.lineTo(-0.26, 0.02);   // left barb
+_wayShape.closePath();           // back to tip
+const _wayGeo = new THREE.ExtrudeGeometry(_wayShape, { depth: 0.07, bevelEnabled: false });
+_wayGeo.center();
+const _wayTilt = Math.PI / 2 - 0.18;   // lie nearly flat, pointing group-forward (+Z), tip only slightly raised
+const _wayArrowMat = new THREE.MeshStandardMaterial({
+  color: 0xffcc44, emissive: 0xff8800, emissiveIntensity: 1.5,
+  roughness: 0.2, metalness: 0.5, transparent: true, opacity: 0
+});
+let _wayArrow = new THREE.Mesh(_wayGeo, _wayArrowMat);
+_wayArrow.rotation.x = _wayTilt;
+const _wayAuraMat = new THREE.MeshBasicMaterial({   // additive glow shell, like the floaters' auras
+  color: 0xffcc44, transparent: true, opacity: 0,
+  side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false
+});
+const _wayAura = new THREE.Mesh(_wayGeo, _wayAuraMat);
+_wayAura.rotation.x = _wayTilt;
+_wayAura.scale.setScalar(1.3);
+const _wayArrowGroup = new THREE.Group();   // outer transform: position above orb + Y-bearing to target
+_wayArrowGroup.add(_wayArrow, _wayAura);
+_wayArrowGroup.visible = false;
+scene.add(_wayArrowGroup);
+let _wayOpacity = 0;
+function _disposeWayArrow() {
+  if (!_wayArrow) return;
+  scene.remove(_wayArrowGroup);
+  _wayGeo.dispose();          // shared by core + aura — dispose once
+  _wayArrowMat.dispose();
+  _wayAuraMat.dispose();
+  _wayArrow = null;
+}
 
 let roomRevealed = false;
 let revealT = 0; // 0 = fully dark, 1 = fully lit
@@ -722,15 +1229,19 @@ const CRATE_DIST         = 3.2;   // distance in front of player an exhibition o
 // ══════════════════════════════════════════
 const keys = {};
 const keyUIMap = { KeyW:'key-w', KeyA:'key-a', KeyS:'key-s', KeyD:'key-d', ArrowLeft:'key-left', ArrowRight:'key-right', Space:'key-space' };
+// Cache the on-screen key-cap elements once instead of re-querying the DOM on every keydown/keyup
+// — OS auto-repeat can fire keydown dozens of times/sec while a key is held.
+const keyUIEl = {};
+for (const k in keyUIMap) keyUIEl[k] = document.getElementById(keyUIMap[k]);
 document.addEventListener('keydown', e => {
   if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'ArrowDown') e.preventDefault();
   if (!isMobile && e.code === 'Escape' && activeExhibit) e.preventDefault();
   keys[e.code] = true;
-  if (keyUIMap[e.code]) document.getElementById(keyUIMap[e.code])?.classList.add('active');
+  keyUIEl[e.code]?.classList.add('active');
 });
 document.addEventListener('keyup', e => {
   keys[e.code] = false;
-  if (keyUIMap[e.code]) document.getElementById(keyUIMap[e.code])?.classList.remove('active');
+  keyUIEl[e.code]?.classList.remove('active');
 });
 
 let yaw = 0;
@@ -815,6 +1326,8 @@ renderer.domElement.addEventListener('touchend', e => {
     delete _tapStarts[t.identifier];
     const dx = t.clientX - s.x, dy = t.clientY - s.y;
     if (Date.now() - s.t < 280 && dx*dx + dy*dy < 225) {
+      // A tap on the focused info-card's @handle opens the profile instead of unfocusing.
+      if (exhibitFocusPhase === 'focused' && _tryOpenExhibitLink(t.clientX, t.clientY)) continue;
       keys['KeyE'] = true;
       setTimeout(() => { keys['KeyE'] = false; }, 120);
     }
@@ -879,6 +1392,12 @@ function _tutDismiss() {
     _tutPreview.renderer.dispose();
     _tutPreview = null;
   }
+  // The preview owns its canvas element now (created in _initTutPreview, parked in document.body
+  // until stage 3 mounts it) — drop it from wherever it currently lives along with the renderer.
+  if (_tutPreviewCanvas) {
+    _tutPreviewCanvas.remove();
+    _tutPreviewCanvas = null;
+  }
 }
 
 function _tutShow(stage) {
@@ -892,27 +1411,36 @@ function _tutShow(stage) {
   // Force reflow so removing+re-adding 'visible' actually restarts child animations
   void _tutGuideDot.offsetWidth;
   if (stage === 0) {
-    _tutMsg.textContent = isMobile ? 'Swipe the orb right to rotate your view' : 'Press → to rotate your view';
+    _tutMsg.textContent = isMobile ? 'Swipe the orb right to rotate your view' : 'Press the → arrow key on your keyboard to rotate your view';
+    // Desktop: show the ← / → arrow keys as physical keycaps (the one to press pulses, the other is
+    // dimmed) with an "on your keyboard" caption — testers were trying to click the on-screen hint
+    // instead of reaching for the keyboard, so make it unmistakably a key press, like the WASD step.
     _tutHint.innerHTML = isMobile
       ? `<div style="display:flex;align-items:center;gap:10px;color:rgba(255,200,100,0.8)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="22" height="22"><path d="M15 10l4.553-2.069A1 1 0 0121 8.87v6.258a1 1 0 01-1.447.894L15 14"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M5 12h14M14 7l5 5-5 5"/></svg>
         </div>`
-      : `<div style="display:flex;align-items:center;gap:8px;color:rgba(255,200,100,0.8)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="22" height="22"><path d="M15 10l4.553-2.069A1 1 0 0121 8.87v6.258a1 1 0 01-1.447.894L15 14"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg>
-          <div class="tut-k" style="width:36px;height:36px;font-size:16px;animation:tut-pulse 1.3s ease-in-out infinite">→</div>
+      : `<div style="display:flex;flex-direction:column;align-items:center;gap:9px;color:rgba(255,200,100,0.8)">
+          <div style="display:flex;gap:6px">
+            <div class="tut-k" style="width:34px;height:34px;font-size:15px;opacity:0.35">←</div>
+            <div class="tut-k" style="width:34px;height:34px;font-size:15px;animation:tut-pulse 1.3s ease-in-out infinite">→</div>
+          </div>
+          <div style="font-size:10px;letter-spacing:0.18em;text-transform:uppercase;color:rgba(255,200,100,0.55)">on your keyboard</div>
         </div>`;
     if (isMobile) { _gdotBall.classList.remove('swipe-left'); void _tutGuideDot.offsetWidth; _tutGuideDot.classList.add('visible'); }
   } else if (stage === 1) {
-    _tutMsg.textContent = isMobile ? 'Now swipe left to rotate the other way' : 'Press ← to rotate the other way';
+    _tutMsg.textContent = isMobile ? 'Now swipe left to rotate the other way' : 'Now press the ← arrow key to rotate the other way';
     _tutHint.innerHTML = isMobile
       ? `<div style="display:flex;align-items:center;gap:10px;color:rgba(255,200,100,0.8)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M19 12H5M10 17l-5-5 5-5"/></svg>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="22" height="22"><path d="M15 10l4.553-2.069A1 1 0 0121 8.87v6.258a1 1 0 01-1.447.894L15 14"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg>
         </div>`
-      : `<div style="display:flex;align-items:center;gap:8px;color:rgba(255,200,100,0.8)">
-          <div class="tut-k" style="width:36px;height:36px;font-size:16px;animation:tut-pulse 1.3s ease-in-out infinite">←</div>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="22" height="22"><path d="M15 10l4.553-2.069A1 1 0 0121 8.87v6.258a1 1 0 01-1.447.894L15 14"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg>
+      : `<div style="display:flex;flex-direction:column;align-items:center;gap:9px;color:rgba(255,200,100,0.8)">
+          <div style="display:flex;gap:6px">
+            <div class="tut-k" style="width:34px;height:34px;font-size:15px;animation:tut-pulse 1.3s ease-in-out infinite">←</div>
+            <div class="tut-k" style="width:34px;height:34px;font-size:15px;opacity:0.35">→</div>
+          </div>
+          <div style="font-size:10px;letter-spacing:0.18em;text-transform:uppercase;color:rgba(255,200,100,0.55)">on your keyboard</div>
         </div>`;
     if (isMobile) { _gdotBall.classList.add('swipe-left'); void _tutGuideDot.offsetWidth; _tutGuideDot.classList.add('visible'); }
   } else if (stage === 2) {
@@ -921,11 +1449,26 @@ function _tutShow(stage) {
     _tutHint.innerHTML = isMobile
       ? `<div class="tut-joy"><div class="tut-joy-knob"></div></div>`
       : `<div class="tut-wasd"><div class="tut-wasd-row"><div class="tut-k">W</div></div><div class="tut-wasd-row"><div class="tut-k">A</div><div class="tut-k">S</div><div class="tut-k">D</div></div></div>`;
+    // Build the stage-3 preview renderer now, while the player is stationary reading this hint —
+    // a second WebGL context + one-time clearcoat shader compile is a free frame here. Left any
+    // later, it lands the instant WASD/joystick movement fires stage 3 (see `moving` in animate()),
+    // i.e. at the exact moment the player starts moving. _initTutPreview() builds its own
+    // (initially hidden) canvas since #tut-shape-canvas isn't in the DOM until stage 3 stamps it.
+    _initTutPreview();
   } else if (stage === 3) {
     _tutMsg.textContent = 'Move towards the Octahedron ahead of you';
-    _tutHint.innerHTML = `<canvas id="tut-shape-canvas" width="72" height="72" style="border-radius:10px;"></canvas>`;
     _tutOverlay.classList.add('tut-top');
+    // Normally already built at stage 2 above (idempotent no-op here); called again only as a
+    // fallback for any path that could reach stage 3 without passing through stage 2.
     _initTutPreview();
+    // Mount the SAME canvas/GL-context/renderer built at stage 2 rather than stamping fresh
+    // <canvas> markup — an innerHTML swap would create a new element while the live renderer kept
+    // painting into the old, now-detached one, breaking the visible preview.
+    _tutHint.innerHTML = '';
+    // Keep the explicit 72px display size — setSize() wrote it into style at build time, and
+    // replacing cssText without it would let the canvas display at its DPR-scaled buffer size.
+    _tutPreviewCanvas.style.cssText = 'border-radius:10px;width:72px;height:72px;';
+    _tutHint.appendChild(_tutPreviewCanvas);
   } else if (stage === 4) {
     _tutMsg.textContent = isMobile ? 'Tap the object to interact' : 'Press Space to interact';
     _tutHint.innerHTML = isMobile
@@ -955,12 +1498,24 @@ renderer.domElement.addEventListener('touchmove', e => {
   }
 }, { passive: true });
 
-// Mini preview renderer for tutorial step 3 (octahedron)
+// Mini preview renderer for tutorial step 3 (octahedron). Built as early as tutorial stage 2 (see
+// _tutShow) — before #tut-hint's markup ever contains a <canvas> — so we create + own the canvas
+// element here instead of reading one out of the DOM; _tutShow(3) later moves this same element
+// into #tut-hint (see there) rather than letting a fresh stage-3 innerHTML stamp a new one.
 let _tutPreview = null;
+let _tutPreviewCanvas = null;
 function _initTutPreview() {
   if (_tutPreview) return;
-  const canvas = document.getElementById('tut-shape-canvas');
-  if (!canvas) return;
+  const canvas = document.createElement('canvas');
+  canvas.id = 'tut-shape-canvas';
+  canvas.width = 72;
+  canvas.height = 72;
+  // Sized 72x72 via setSize() below, not read from clientWidth — so no layout dependency on
+  // being visible/mounted. Kept off-screen (not display:none — that can starve WebGL context
+  // creation in some browsers) until _tutShow(3) mounts + reveals it in #tut-hint.
+  canvas.style.cssText = 'position:absolute;top:0;left:0;opacity:0;pointer-events:none;';
+  document.body.appendChild(canvas);
+  _tutPreviewCanvas = canvas;
   const pr = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   pr.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   pr.setSize(72, 72);
@@ -1005,6 +1560,11 @@ function _initTutPreview() {
   ring.rotation.z = 0.4;
   ps.add(ring);
   _tutPreview = { renderer: pr, scene: ps, camera: pc, mesh: pm, aura, ring };
+  // Warm render now, while the canvas is still hidden: creating the context above is only half
+  // the cost — the clearcoat program compiles and the emissive map uploads on the FIRST render,
+  // which _tickTutPreview would otherwise pay on the first stage-3 frame (i.e. mid-movement,
+  // the exact hitch building early is meant to avoid).
+  pr.render(ps, pc);
 }
 function _tickTutPreview() {
   if (!_tutPreview || tutStage !== 3) return;
@@ -1023,11 +1583,137 @@ if (_PARAMS.get('goto') === 'crate') {
   tutStage = 5;
   _tutGuideDot.classList.remove('visible');
   roomRevealed = true;
+  _revealFloaters();            // direct link skips the welcome interaction, so reveal the room now
   const _cf = floaterData[3];   // the vinyl crate's floater (see js/exhibits/vinyl-crate.js)
   player.position.set(_cf.pos[0], 0, _cf.pos[2] + 3);
   yaw = Math.PI;
 } else {
   setTimeout(() => _tutShow(0), 900);
+}
+
+// ══════════════════════════════════════════
+//  WELCOME CARD (first room open)
+// ══════════════════════════════════════════
+const _welcomeOverlay = document.getElementById('welcome-overlay');
+const _welcomeBody     = document.getElementById('welcome-body');
+const _welcomeDismiss   = document.getElementById('welcome-dismiss');
+let _welcomeOpen = false;
+
+function _onWelcomeKey(e) {
+  if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') _dismissWelcome();
+}
+function _onWelcomeTap() { _dismissWelcome(); }
+
+function _dismissWelcome() {
+  if (!_welcomeOpen) return;
+  _welcomeOpen = false;
+  // Re-arm the DPR governor's settle window (it was paused while the card was open) so it judges
+  // fresh post-dismiss frames rather than the residual reveal burst. _emaReset is left alone — it's
+  // a one-shot already spent on the cold-start settle.
+  _warmupUntil = performance.now() + 700;
+  _emaFrameMs  = 1000 / 60;
+  _welcomeOverlay.classList.add('hidden');
+  document.removeEventListener('keydown', _onWelcomeKey);
+  renderer.domElement.removeEventListener('pointerdown', _onWelcomeTap);
+  renderer.domElement.removeEventListener('touchend', _onWelcomeTap);
+  _disposeWelcomeFloaters();
+  // Absorb the dismissing Space/Esc/tap so the loop's interaction dispatch
+  // doesn't read the same press as a re-open of the central floater.
+  iCD = 0.5;
+  // Idle time accrued while READING the card doesn't count as post-dismiss stillness — reset it
+  // so any heavy card builds still queued wait a real idle beat instead of firing the instant
+  // the visitor starts using the room again.
+  _idleT = 0;
+}
+
+function showWelcomeCard() {
+  const _divider = `<canvas id="welcome-floaters-canvas"></canvas>`;
+  _welcomeBody.innerHTML = isMobile
+    ? `<p>You're inside the Yaqeen digital exhibition, commissioned by Skin Deep: a quiet, explorable gallery.</p>
+       <p><b>Swipe</b> across the screen to pan the camera and look around.</p>
+       <p>Drift up to any glowing object or spotlight and <b>tap</b> it to open its exhibit.</p>
+       ${_divider}
+       <p>Inside, <b>swipe</b> to move between pieces and play any media.</p>
+       <p><b>Tap away</b> or drift off to step back into the room.</p>`
+    : `<p>You're inside the Yaqeen digital exhibition, commissioned by Skin Deep: a quiet, explorable gallery.</p>
+       <p>Press the <b>← →</b> arrow keys to pan the camera and look around.</p>
+       <p>Drift up to any glowing object or spotlight, then <b>click</b> it or press <b>Space</b> to open its exhibit.</p>
+       ${_divider}
+       <p>Inside, <b>read the on screen instructions</b> for how to view pieces and play any media.</p>
+       <p>Press <b>Esc</b> or simply drift away to step back into the room.</p>`;
+  _welcomeDismiss.textContent = isMobile ? 'Tap to begin' : 'Click or press Space to begin';
+  _welcomeOverlay.classList.remove('hidden');
+  _welcomeOpen = true;
+  // Attach dismissal listeners after a beat so the same Space/tap that opened the card doesn't
+  // immediately close it. The mini-floater divider's GL context is also built here, not on the
+  // very next rAF: this same click that opens the card is the one that fires _revealFloaters()
+  // (see the interaction dispatch in animate()), so a context creation one rAF later would stack
+  // straight onto that reveal burst. Waiting ~400ms lets the card's fade-in and the reveal settle
+  // first; the divider canvas renders blank for that window, which reads fine mid-fade. The canvas
+  // already has its layout width by then regardless (it was set synchronously in the innerHTML
+  // above), so _initWelcomeFloaters()'s clientWidth read is unaffected by the later timing.
+  setTimeout(() => {
+    if (!_welcomeOpen) return;
+    _initWelcomeFloaters();
+    document.addEventListener('keydown', _onWelcomeKey);
+    renderer.domElement.addEventListener('pointerdown', _onWelcomeTap);
+    renderer.domElement.addEventListener('touchend', _onWelcomeTap);
+  }, 400);
+}
+
+// Mini live renders of the 9 floater geometries, laid out in a row as a divider strip
+// inside the welcome card. Reuses the shared floaterData geometries (NOT disposed here) and
+// builds its own disposable emissive materials/textures — mirrors _initTutPreview.
+let _welcomeFloaters = null;
+function _initWelcomeFloaters() {
+  if (_welcomeFloaters) return;
+  const canvas = document.getElementById('welcome-floaters-canvas');
+  if (!canvas) return;
+  const w = canvas.clientWidth || 280, h = 46;
+  const pr = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  pr.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  pr.setSize(w, h, false); // CSS controls display size; only the drawing buffer is set
+  const ps = new THREE.Scene();
+  const aspect = w / h;
+  const halfH = 0.62, halfW = halfH * aspect;
+  const pc = new THREE.OrthographicCamera(-halfW, halfW, halfH, -halfH, 0.1, 10);
+  pc.position.set(0, 0, 4);
+  ps.add(new THREE.AmbientLight(0xffdd88, 0.6));
+  const pl = new THREE.PointLight(0xffaa55, 6, 20);
+  pl.position.set(2, 3, 5);
+  ps.add(pl);
+
+  const n = floaterData.length;
+  const spacing = (halfW * 2) / n;
+  const targetR = spacing * 0.38;
+  const meshes = [], mats = [];
+  floaterData.forEach((fd, i) => {
+    fd.geo.computeBoundingSphere();
+    const r = (fd.geo.boundingSphere && fd.geo.boundingSphere.radius) || 0.3;
+    const mat = new THREE.MeshStandardMaterial({
+      color: fd.color, emissive: fd.em, emissiveIntensity: 1.5,
+      emissiveMap: makeFloaterTex(fd.tex), roughness: 0.12, metalness: 0.55
+    });
+    const mesh = new THREE.Mesh(fd.geo, mat);
+    mesh.scale.setScalar(targetR / r);
+    mesh.position.x = -halfW + spacing * (i + 0.5);
+    mesh.rotation.set(i * 0.7, i, 0); // varied start angles
+    ps.add(mesh);
+    meshes.push(mesh); mats.push(mat);
+  });
+  _welcomeFloaters = { renderer: pr, scene: ps, camera: pc, meshes, mats };
+}
+function _tickWelcomeFloaters() {
+  if (!_welcomeFloaters || !_welcomeOpen) return;
+  for (const m of _welcomeFloaters.meshes) { m.rotation.y += 0.012; m.rotation.x += 0.005; }
+  _welcomeFloaters.renderer.render(_welcomeFloaters.scene, _welcomeFloaters.camera);
+}
+function _disposeWelcomeFloaters() {
+  if (!_welcomeFloaters) return;
+  // Geometries belong to floaterData / the main scene — never dispose them here.
+  _welcomeFloaters.mats.forEach(m => { m.emissiveMap?.dispose(); m.dispose(); });
+  _welcomeFloaters.renderer.dispose();
+  _welcomeFloaters = null;
 }
 
 // ══════════════════════════════════════════
@@ -1039,20 +1725,23 @@ const pBuf = new THREE.BufferGeometry();
 pBuf.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
 scene.add(new THREE.Points(pBuf, new THREE.PointsMaterial({ color:0xff9933, size:0.09, transparent:true, opacity:0.42, sizeAttenuation:true, depthWrite:false })));
 const pData = Array.from({length:MAX_P}, () => ({x:0,y:0,z:0,life:0}));
-let pIdx=0, spawnAcc=0;
+let pIdx=0, spawnAcc=0, _pAny=false;
 
 function spawnP(x,z) {
   const p = pData[pIdx++%MAX_P];
   p.x=x+(Math.random()-0.5)*0.3; p.y=0.05+Math.random()*0.18; p.z=z+(Math.random()-0.5)*0.3; p.life=1;
+  _pAny=true;
 }
 function tickP(dt) {
+  if (!_pAny) return; // nothing alive — skip the 90-iter loop + buffer upload while standing still
   let anyActive = false;
   for(let i=0;i<MAX_P;i++){
     const p=pData[i];
     if(p.life>0){anyActive=true;p.life-=dt*0.72;p.y+=dt*0.07;}
     pPos[i*3]=p.life>0?p.x:9999; pPos[i*3+1]=p.y; pPos[i*3+2]=p.z;
   }
-  if (anyActive) pBuf.attributes.position.needsUpdate=true;
+  pBuf.attributes.position.needsUpdate=true; // ran this frame (decay or the final fade-out write)
+  _pAny=anyActive;
 }
 
 // ══════════════════════════════════════════
@@ -1234,13 +1923,14 @@ function _showExhibitPanGuide() {
 }
 
 function _showExhibitHint() {
+  _showExhibitGuide();   // fuller dismissable guidance alongside the button pill
   _elFocusEscapeHint.innerHTML = isMobile
     ? `<span class="feh-label">tap to focus</span>`
     : `<span class="feh-key">spc</span><span class="feh-label">focus</span><span class="feh-key">esc</span><span class="feh-label">close</span>`;
   _elFocusEscapeHint.classList.remove('dim');
   _elFocusEscapeHint.classList.add('visible');
   clearTimeout(_focusEscapeTimer);
-  _focusEscapeTimer = setTimeout(() => _elFocusEscapeHint.classList.add('dim'), 3200);
+  _focusEscapeTimer = setTimeout(() => _elFocusEscapeHint.classList.add('dim'), 7000);
   if (exhibitPanelN >= 2) {
     _elExhibitPrev?.classList.add('visible');
     _elExhibitNext?.classList.add('visible');
@@ -1261,11 +1951,13 @@ function _getAimedExhibitPanelIdx() {
   if (!exhibitPlanes || exhibitPhase !== 'open' || exhibitFocusPhase) return -1;
   if (!_playerInExhibitOrbit()) return -1;
 
-  // Raycast first when a panel crosses the exact reticle
+  // Raycast first when a panel crosses the exact reticle. Indexed loop, no closures — this runs
+  // every frame while a carousel is open.
   _exhibitRayMeshes.length = 0;
-  exhibitPlanes.forEach(p => {
+  for (let i = 0; i < exhibitPlanes.length; i++) {
+    const p = exhibitPlanes[i];
     if (p.mesh.visible) _exhibitRayMeshes.push(p.mesh);
-  });
+  }
   if (_exhibitRayMeshes.length) {
     _raycaster.setFromCamera(_ndcCenter, camera);
     const hits = _raycaster.intersectObjects(_exhibitRayMeshes, false);
@@ -1277,17 +1969,18 @@ function _getAimedExhibitPanelIdx() {
   const cy = window.innerHeight * 0.5;
   let bestIdx = -1;
   let bestD2 = Infinity;
-  exhibitPlanes.forEach((p, i) => {
-    if (!p.mesh.visible) return;
+  for (let i = 0; i < exhibitPlanes.length; i++) {
+    const p = exhibitPlanes[i];
+    if (!p.mesh.visible) continue;
     p.mesh.getWorldPosition(_panelWp);
     _panelWp.project(camera);
-    if (_panelWp.z > 1) return;
+    if (_panelWp.z > 1) continue;
     const sx = (_panelWp.x * 0.5 + 0.5) * window.innerWidth;
     const sy = (-_panelWp.y * 0.5 + 0.5) * window.innerHeight;
     const dx = sx - cx, dy = sy - cy;
     const d2 = dx * dx + dy * dy;
     if (d2 < bestD2) { bestD2 = d2; bestIdx = i; }
-  });
+  }
   return bestIdx;
 }
 
@@ -1298,9 +1991,10 @@ function _startExhibitFocus(idx) {
   exhibitFocusPhase = 'focusing';
   exhibitFocusSwitchTo = -1;
   exhibitFocusT = 0;
-  // Boost to full resolution now — focus is the only place the photo is studied 1:1.
+  // Boost to native resolution now — focus is the only place the photo/info card is studied 1:1,
+  // and the static focused view affords full DPR even on mobile (see EXHIBIT_FOCUS_DPR).
   // (DRS is paused while an exhibit is open, so this DPR stays put until unfocus/close.)
-  if (curDPR !== EXHIBIT_DPR) { curDPR = EXHIBIT_DPR; _applyDPR(); }
+  if (curDPR !== EXHIBIT_FOCUS_DPR) { curDPR = EXHIBIT_FOCUS_DPR; _applyDPR(); }
   _hideFocusEscapeHint();
   _hideExhibitNav();
   _hideExhibitPanGuide();
@@ -1340,8 +2034,8 @@ function _setFloaterVisible(f, visible) {
   f.aura.visible = visible;
   f.ring.visible = visible;
   f.fShadow.visible = visible;
-  if (f.light) f.light.visible = visible;
-  if (f.beam) f.beam.visible = visible;
+  // Pooled floater lights need no per-object toggle: the _hidden flag (set above) excludes this
+  // floater from the nearest-light pools, so its share of the pool goes dark on its own.
   if (f.beamCone) f.beamCone.visible = visible;
   if (f.floorSpot) f.floorSpot.visible = visible;
 }
@@ -1351,6 +2045,13 @@ function _restoreExhibitFloater() {
     _setFloaterVisible(exhibitTriggerFloater, true);
     exhibitTriggerFloater = null;
   }
+}
+
+// Open the room: reveal the exhibition floaters that started hidden (floaters 1+). Until now only
+// the central welcome object (floater 0) was visible/interactable; they now fade in with the room
+// light (the reveal-driven beam fade in the floater loop drives their cones up from opacity 0).
+function _revealFloaters() {
+  for (let i = 1; i < floaters.length; i++) _setFloaterVisible(floaters[i], true);
 }
 
 function _dismissExhibit() {
@@ -1500,7 +2201,7 @@ let _keySpaceActive = false;
 let _lastFrameTs = performance.now();
 let _emaFrameMs  = 1000 / 60;
 let _drsFrame    = 0;
-const _DRS_INTERVAL = 30; // evaluate ~twice per second
+const _DRS_INTERVAL = 20; // evaluate ~three times per second — corrects a dip quickly
 // The first processed frame runs only after shader compile + the deferred floater-texture
 // build, so its elapsed interval is huge and would spike the average. Discard that gap and
 // hold DPR steady for a short settle window — otherwise the governor misreads the load-in
@@ -1508,6 +2209,7 @@ const _DRS_INTERVAL = 30; // evaluate ~twice per second
 // visible hitch) right as the scene is revealed.
 let _firstLoopFrame = true;
 let _warmupUntil    = 0;
+let _emaReset       = false; // reset the frame-time average once, when the settle window ends
 // Re-applying the same pixel ratio + size still reallocates the WebGL drawing
 // buffer in most browsers, which shows up as a one-frame hitch. Opening/closing
 // an exhibit calls this every time, so skip the resize when nothing actually
@@ -1555,32 +2257,75 @@ function _showFocusEscapeHint() {
   _elFocusEscapeHint.classList.remove('dim');
   _elFocusEscapeHint.classList.add('visible');
   clearTimeout(_focusEscapeTimer);
-  _focusEscapeTimer = setTimeout(() => _elFocusEscapeHint.classList.add('dim'), 2800);
+  _focusEscapeTimer = setTimeout(() => _elFocusEscapeHint.classList.add('dim'), 6500);
 }
 
 function _showExhibitFocusHints() {
-  const sep = `<span class="feh-label" style="opacity:0.35;margin:0 6px">&middot;</span>`;
+  _hideExhibitGuide();   // focused on one photo now — the orbit guidance no longer applies
+  // Each chunk is wrapped in .feh-seg so mobile stacks whole segments as centred rows (desktop keeps
+  // them inline, dot-separated — .feh-seg is display:contents there).
+  const seg = inner => `<span class="feh-seg">${inner}</span>`;
+  const sep = `<span class="feh-label feh-sep">&middot;</span>`;
   if (isMobile) {
     _elFocusEscapeHint.innerHTML = exhibitPanelN >= 2
-      ? `<span class="feh-label">tap sides to browse</span>${sep}<span class="feh-label">tap to return</span>`
-      : `<span class="feh-label">tap to return</span>`;
+      ? seg(`<span class="feh-label">tap sides to browse</span>`) + sep + seg(`<span class="feh-label">tap to return</span>`)
+      : seg(`<span class="feh-label">tap to return</span>`);
   } else {
     const browse = exhibitPanelN >= 2
-      ? `<span style="display:inline-flex;gap:4px"><span class="feh-key">&larr;</span><span class="feh-key">&rarr;</span></span><span class="feh-label">browse</span>${sep}`
+      ? seg(`<span style="display:inline-flex;gap:4px"><span class="feh-key">&larr;</span><span class="feh-key">&rarr;</span></span><span class="feh-label">browse</span>`) + sep
       : '';
-    _elFocusEscapeHint.innerHTML = browse + `<span class="feh-key">esc</span><span class="feh-label">back</span>`;
+    _elFocusEscapeHint.innerHTML = browse + seg(`<span class="feh-key">esc</span><span class="feh-label">back</span>`);
   }
   _elFocusEscapeHint.classList.remove('dim');
   _elFocusEscapeHint.classList.add('visible');
   clearTimeout(_focusEscapeTimer);
-  _focusEscapeTimer = setTimeout(() => _elFocusEscapeHint.classList.add('dim'), 3200);
+  _focusEscapeTimer = setTimeout(() => _elFocusEscapeHint.classList.add('dim'), 7000);
   _showExhibitFocusNav();
 }
 
 function _hideFocusEscapeHint() {
   clearTimeout(_focusEscapeTimer);
   _elFocusEscapeHint.classList.remove('visible', 'dim');
+  _hideExhibitGuide();   // the guide card is part of the same guidance — tear it down together
 }
+
+// ── Dismissable photo-carousel guidance card ─────────────────────────────────
+// Fuller "what is this / how to use it" copy shown ALONGSIDE the open-state button pill,
+// reminding the visitor they can pan around the orbiting photos and focus one to step
+// through the set like a slideshow. Stays until closed (one-time per session).
+const _elExhibitGuide      = document.getElementById('exhibit-guide');
+const _elExhibitGuideBody  = document.getElementById('exhibit-guide-body');
+const _elExhibitGuideClose = document.getElementById('exhibit-guide-close');
+let _exhibitGuideDismissed = false;
+
+function _showExhibitGuide() {
+  if (!_elExhibitGuide || _exhibitGuideDismissed) return;
+  const multi = exhibitPanelN >= 2;
+  if (_elExhibitGuideBody) {
+    if (isMobile) {
+      _elExhibitGuideBody.innerHTML =
+        `These photos orbit around you. <b>Drag to look around</b> them, then <b>tap a photo</b> to focus it` +
+        (multi ? ` and swipe through the rest like a slideshow.` : `.`) +
+        ` Tap away to close.`;
+    } else {
+      _elExhibitGuideBody.innerHTML =
+        `These photos orbit around you. Turn to look around them, then <b>click a photo</b> (or press <span class="feh-key">spc</span>) to focus it` +
+        (multi ? ` and step through the rest like a slideshow with <span class="feh-key">&larr;</span><span class="feh-key">&rarr;</span>.` : `.`) +
+        ` <span class="feh-key">esc</span> closes.`;
+    }
+  }
+  _elExhibitGuide.classList.add('visible');
+}
+
+function _hideExhibitGuide() {
+  if (_elExhibitGuide) _elExhibitGuide.classList.remove('visible');
+}
+
+// Closing the card dismisses it for the session; the button pill stays put.
+if (_elExhibitGuideClose) _elExhibitGuideClose.addEventListener('click', () => {
+  _exhibitGuideDismissed = true;
+  _hideExhibitGuide();
+});
 
 
 const _exhibitNavFire = (dir, e) => {
@@ -1599,6 +2344,80 @@ if (_elExhibitNext) {
   _elExhibitNext.addEventListener('click', e => _exhibitNavFire(1, e));
   _elExhibitNext.addEventListener('touchstart', e => _exhibitNavFire(1, e), { passive: false });
   _elExhibitNext.addEventListener('touchmove', e => { e.stopPropagation(); }, { passive: false });
+}
+
+// ── Carousel info-card links ──
+// An info card's @handle is drawn into the card canvas with a UV hotspot recorded on its
+// texture (tex.userData.hotspots = [{ u0,v0,u1,v1, url }], built by the exhibit module via
+// core.cardTextHotspot). While that card is held in focus, a click (desktop) or tap (mobile)
+// that raycasts onto a hotspot opens that profile in a new tab. Only the focused panel is
+// tested, and only the card carries hotspots — photos return null and behave as before.
+const _linkRay = new THREE.Raycaster();
+const _linkNdc = new THREE.Vector2();
+function _exhibitHotspotAtClient(clientX, clientY) {
+  if (exhibitFocusPhase !== 'focused' || !exhibitPlanes) return null;
+  const p = exhibitPlanes[exhibitFocusIdx];
+  const hs = p && p.mat.map && p.mat.map.userData && p.mat.map.userData.hotspots;
+  if (!hs || !hs.length) return null;
+  _linkNdc.x = (clientX / window.innerWidth) * 2 - 1;
+  _linkNdc.y = -(clientY / window.innerHeight) * 2 + 1;
+  _linkRay.setFromCamera(_linkNdc, camera);
+  const hit = _linkRay.intersectObject(p.mesh, false)[0];
+  if (!hit || !hit.uv) return null;
+  const u = hit.uv.x, v = hit.uv.y;
+  for (const h of hs) if (u >= h.u0 && u <= h.u1 && v >= h.v0 && v <= h.v1) return h;
+  return null;
+}
+// Open the profile in a NEW TAB. window.open('_blank') always spawns a separate browsing
+// context — it can never replace this frame (the experience runs inside an <iframe> on the
+// Skin Deep site, so an in-place navigation would blank the app). If a popup blocker stops
+// it, it simply no-ops rather than navigating away. noopener keeps the new tab detached.
+// Returns true if a link was hit (so the caller can swallow the gesture).
+function _tryOpenExhibitLink(clientX, clientY) {
+  const h = _exhibitHotspotAtClient(clientX, clientY);
+  if (!h) return false;
+  window.open(h.url, '_blank', 'noopener,noreferrer');
+  return true;
+}
+// Shared content for the circular FOCUS prompt (photo panels + crate discs). Desktop mirrors the
+// proximity prompt — a click glyph with "click to focus / or press space", so clicking the aimed
+// panel/disc focuses it just like Space (see the click handler). Mobile keeps the tap-target circle.
+// Set once when the prompt becomes visible (callers guard on the visibility transition).
+function _renderFocusPrompt() {
+  if (isMobile) {
+    _elIprLabel.textContent = 'tap to focus';
+    _elIprIcon.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="rgba(255,210,120,0.95)" stroke-width="1.5" width="28" height="28"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="rgba(255,180,60,0.35)"/></svg>`;
+  } else {
+    _elIprLabel.innerHTML = `<span>click to focus</span><span class="ipr-alt">or press <kbd>space</kbd></span>`;
+    _elIprIcon.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="rgba(255,220,140,0.95)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="26" height="26"><path d="M14 4.1 12 6"/><path d="m5.1 8-2.9-.8"/><path d="m6 12-1.9 2"/><path d="M7.2 2.2 8 5.1"/><path d="M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z"/></svg>`;
+  }
+}
+// Desktop helper: is an interact/focus prompt on screen right now? When it is, a click acts as a
+// Space press — opening the nearby object, or focusing the aimed panel/disc. (The prompt is only
+// shown when one of those is valid; the loop / the active exhibition then arbitrates, honouring iCD.)
+function _promptClickArmed() {
+  return _elPrompt.classList.contains('visible');
+}
+if (renderer && renderer.domElement && !isMobile) {
+  renderer.domElement.addEventListener('click', e => {
+    // A focused exhibit card: a click may open a link hotspot — handle it and stop.
+    if (exhibitFocusPhase === 'focused') { _tryOpenExhibitLink(e.clientX, e.clientY); return; }
+    // Dual interaction: while any interact/focus prompt is up, a click behaves like Space. Mirrors
+    // the mobile tap — synthesise a brief KeyE so the generic dispatch (open / revisit / focus the
+    // aimed panel-or-disc) runs and honours the interaction cooldown (iCD).
+    if (_promptClickArmed()) {
+      keys['KeyE'] = true;
+      setTimeout(() => { keys['KeyE'] = false; }, 120);
+    }
+  });
+  // Cursor affordance — a pointer over a live exhibit-card link, or whenever an interact/focus
+  // prompt is showing (so the click-to-interact / click-to-focus affordance reads).
+  renderer.domElement.addEventListener('pointermove', e => {
+    let want = '';
+    if (exhibitFocusPhase === 'focused') want = _exhibitHotspotAtClient(e.clientX, e.clientY) ? 'pointer' : '';
+    else if (_promptClickArmed()) want = 'pointer';
+    if (renderer.domElement.style.cursor !== want) renderer.domElement.style.cursor = want;
+  });
 }
 
 // ══════════════════════════════════════════
@@ -1621,6 +2440,53 @@ function registerExhibit(def) {
   def._floater = fl;
   _exhibitDefs.push(def);
   _exhibitByFloaterRef.set(fl, def);
+}
+
+// ── SEEN-EXHIBIT TRACKING ──
+// Which exhibitions the visitor has OPENED, so the HUD can show overall progress
+// (n / total under the minimap), recede visited floaters on the minimap, label an
+// approach as a "revisit", and toast once the last one is found. Persisted to
+// localStorage under a versioned key so the state survives reloads / return visits;
+// any storage failure (private mode, partitioned third-party storage in the iframe)
+// degrades silently to session-only.
+const _SEEN_KEY = 'sd_seen_exhibits_v1';
+const _seenExhibits = new Set();
+try {
+  const raw = localStorage.getItem(_SEEN_KEY);
+  if (raw) for (const id of JSON.parse(raw)) _seenExhibits.add(id);
+} catch (e) {}
+
+const _elMmProgress = document.getElementById('minimap-progress');
+let _mmSeenDirty = false;        // force a minimap redraw when seen-state changes while standing still
+let _completionPending = false;  // fire the "all seen" toast once the last exhibit closes
+
+const _isExhibitSeen = (def) => !!def && _seenExhibits.has(def.id);
+
+// Count only ids that map to a still-registered exhibit, so a stale stored id (a renamed
+// exhibit) can never push the tally past the real total (no "9 / 8").
+function _seenCount() {
+  let n = 0;
+  for (const d of _exhibitDefs) if (_seenExhibits.has(d.id)) n++;
+  return n;
+}
+
+function _updateProgressLabel() {
+  if (!_elMmProgress) return;
+  const total = _exhibitDefs.length, seen = _seenCount();
+  _elMmProgress.textContent = total ? `${seen} / ${total}` : '';
+  _elMmProgress.classList.toggle('complete', total > 0 && seen >= total);
+}
+
+function _markExhibitSeen(def) {
+  if (!def || _seenExhibits.has(def.id)) return;
+  _seenExhibits.add(def.id);
+  if (def._floater) def._floater._seen = true;  // drives the floating seen-halo in the loop
+  try { localStorage.setItem(_SEEN_KEY, JSON.stringify([..._seenExhibits])); } catch (e) {}
+  _mmSeenDirty = true;
+  _updateProgressLabel();
+  // Defer the completion toast to dismissal (see the animate() close hook) so it never
+  // surfaces over the exhibit that's still on screen.
+  if (_exhibitDefs.length && _seenCount() >= _exhibitDefs.length) _completionPending = true;
 }
 
 // ── Register the still-inline exhibitions (photo carousel + vinyl crate) ──
@@ -1668,6 +2534,12 @@ const core = {
   registerExhibit,
   // texture / scheduling helpers
   initTex: _initTex,
+  cardTextHotspot: _cardTextHotspot,
+  instagramLink: _instagramLink,
+  websiteLink: _websiteLink,
+  drawInstagramGlyph: _drawInstagramGlyph,
+  drawGlobeGlyph: _drawGlobeGlyph,
+  buildInfoCardPortrait: _buildInfoCardPortrait,
   scheduleIdle: _scheduleIdle,
   showToast,
   // floater + exhibition lifecycle services
@@ -1682,6 +2554,7 @@ const core = {
   setCD(v) { iCD = v; },
   getCD()  { return iCD; },
   hidePrompt() { _elPrompt.classList.remove('visible'); },
+  renderFocusPrompt: _renderFocusPrompt,
   // shared focus-mode services (carousel + crate disc focus)
   computeFocusTarget: _computeExhibitFocusTarget,
   syncCamera: _syncCamera,
@@ -1699,8 +2572,85 @@ const _exhibitCtx = { dt: 0, t: 0, eEdge: false, escEdge: false, iCD: 0, setCD: 
 
 export { core, registerExhibit };
 
+// ── BOOT-COMPILE HELPERS (see start()) ──
+// renderer.compile() (the vendored three.min.js implementation) walks the scene with
+// traverseVisible, so anything invisible at boot is skipped entirely — its program never
+// compiles and its texture never uploads. Floaters 1..N start hidden (see the
+// _setFloaterVisible(f,false) loop above) and the exhibit photo/frame plane materials don't
+// even exist yet (built at first _openExhibit). Both fixes below force the relevant objects
+// temporarily visible / temporarily present for one compile call, then undo it — all behind
+// the splash veil, before the first painted frame.
+
+// Fix: force floaters 1..N visible for the compile call, then restore their EXACT prior
+// visibility. Deliberately does NOT call _setFloaterVisible() to flip them back — that helper
+// also writes f._hidden, which the light pool + trigger targeting depend on; toggling it twice
+// here would be harmless today (they're always hidden at this point) but would silently break
+// if boot order ever changes, so we touch only the same five flags _setFloaterVisible manages
+// (mesh/aura/ring/fShadow/beamCone/floorSpot) and nothing else (e.g. seenHalo is left alone,
+// same as _setFloaterVisible leaves it alone).
+function _bootShowHiddenFloaters() {
+  const prior = [];
+  for (let i = 1; i < floaters.length; i++) {
+    const f = floaters[i];
+    prior.push({
+      f,
+      mesh: f.mesh.visible, aura: f.aura.visible, ring: f.ring.visible, fShadow: f.fShadow.visible,
+      beamCone: f.beamCone ? f.beamCone.visible : undefined,
+      floorSpot: f.floorSpot ? f.floorSpot.visible : undefined,
+    });
+    f.mesh.visible = true;
+    f.aura.visible = true;
+    f.ring.visible = true;
+    f.fShadow.visible = true;
+    if (f.beamCone) f.beamCone.visible = true;
+    if (f.floorSpot) f.floorSpot.visible = true;
+  }
+  return prior;
+}
+function _bootRestoreHiddenFloaters(prior) {
+  for (const p of prior) {
+    p.f.mesh.visible = p.mesh;
+    p.f.aura.visible = p.aura;
+    p.f.ring.visible = p.ring;
+    p.f.fShadow.visible = p.fShadow;
+    if (p.f.beamCone) p.f.beamCone.visible = p.beamCone;
+    if (p.f.floorSpot) p.f.floorSpot.visible = p.floorSpot;
+  }
+}
+
+// Fix: mirror the two exhibit-panel MeshBasicMaterial variants from _openExhibit EXACTLY
+// (map/side/toneMapped/transparent/alphaTest/depthWrite all change the compiled program) on a
+// pair of throwaway 1x1 planes, compile them once, then remove + dispose everything — the
+// programs stay cached in the renderer after the objects are gone.
+function _bootCompilePanelVariants() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 1;
+  const dummyTex = new THREE.CanvasTexture(cv);
+  const geo = new THREE.PlaneGeometry(1, 1);
+  // Photo plane material — matches _openExhibit's `mat` exactly.
+  const photoMat = new THREE.MeshBasicMaterial({ map: dummyTex, side: THREE.DoubleSide, toneMapped: false, transparent: true, opacity: 0 });
+  // Frame plane material — matches _openExhibit's `frameMat` exactly.
+  const frameMat = new THREE.MeshBasicMaterial({ map: dummyTex, transparent: true, side: THREE.DoubleSide, depthWrite: false, alphaTest: 0.01, opacity: 0 });
+  const photoMesh = new THREE.Mesh(geo, photoMat);
+  const frameMesh = new THREE.Mesh(geo, frameMat);
+  scene.add(photoMesh, frameMesh);
+  return { photoMesh, frameMesh, geo, photoMat, frameMat, dummyTex };
+}
+function _bootDisposePanelVariants(h) {
+  scene.remove(h.photoMesh, h.frameMesh);
+  h.geo.dispose();
+  h.photoMat.dispose();
+  h.frameMat.dispose();
+  h.dummyTex.dispose();
+}
+
 // Called by js/main.js after every exhibition module has registered itself.
 export function start() {
+  // Seed the progress counter now that every exhibition has registered (at module-eval it was
+  // empty), so it shows the right "n / total" the moment the minimap fades in.
+  _updateProgressLabel();
+  // Reflect any localStorage-restored seen-state onto the floaters so their halos appear.
+  for (const d of _exhibitDefs) if (_seenExhibits.has(d.id) && d._floater) d._floater._seen = true;
   // A ~1s splash (loading bar) veils the cold-start entirely: the one-time shader compile, the
   // first GPU-warmed frames, and the camera's settle. Behind it the loop runs normally; when the
   // splash fades we snap the camera to a clean wide pose so the follow-cam glide plays a smooth
@@ -1725,7 +2675,20 @@ export function start() {
   // the scene is down to a handful of lights) so the first painted frame and the later room reveal
   // are both hitch-free, and start the loop.
   requestAnimationFrame(() => requestAnimationFrame(() => {
+    // Force the still-hidden floaters (1..N) and the not-yet-built exhibit panel materials into
+    // the compile pass — otherwise their programs cold-compile on _revealFloaters()/first open
+    // instead of here, behind the splash (see the helpers above start()).
+    const _bootFloaterVis = _bootShowHiddenFloaters();
+    const _bootPanelHandles = _bootCompilePanelVariants();
     try { renderer.compile(scene, camera); } catch (e) {}
+    _bootRestoreHiddenFloaters(_bootFloaterVis);
+    _bootDisposePanelVariants(_bootPanelHandles);
+    // compile() only builds shader programs — it doesn't upload textures. Each hidden floater's
+    // emissive map is a CanvasTexture (never loaded async, so nothing else would trigger this
+    // upload) — force it onto the GPU now instead of on the reveal frame. Aura/ring/shadow discs
+    // use flat colors or a texture already uploaded via floater 0 (always visible), so they need
+    // no extra work here.
+    for (let i = 1; i < floaters.length; i++) _initTex(floaters[i].mesh.material.emissiveMap);
     animate();
     // Reveal once the splash has been up ~1s (its bar fills over ~1.05s) and frames are painting.
     const _tick = () => {
@@ -1744,7 +2707,16 @@ function animate() {
   // On mobile: accumulate time and only update/render at ~60fps
   if (isMobile) {
     _mobileAcc += rawDt;
-    if (_mobileAcc < _MOBILE_TARGET) return;
+    // 0.9x tolerance, not a strict >= target: native refresh rates rarely divide evenly into 60,
+    // and a strict threshold rounds DOWN to the next multiple of the target that fits, so 120Hz
+    // (16.7ms steps) needs ~3 steps (~50ms, ~40fps) to clear a 16.7ms target and 90Hz (~11.1ms
+    // steps) needs 2 (~22ms, ~45fps) — both well under the 60fps this cap is supposed to allow.
+    // A true 60Hz panel can also skip-stutter here: its own rawDt jitters a hair under/over target
+    // frame to frame, and a strict >= drops the just-under frames. Loosening the gate to 90% of
+    // target lets the "close enough" frame through on all three cases while still capping ~60fps
+    // overall. Deliberately NOT a leaky/carry accumulator (considered + rejected: that risks
+    // judder and a death-spiral under sustained load) — this only changes the comparison.
+    if (_mobileAcc < _MOBILE_TARGET * 0.9) return;
   }
   const dt = Math.min(isMobile ? _mobileAcc : rawDt, 0.05);
   if (isMobile) _mobileAcc = 0;
@@ -1759,15 +2731,24 @@ function animate() {
   }
   _emaFrameMs = _emaFrameMs * 0.9 + (_nowTs - _lastFrameTs) * 0.1;
   _lastFrameTs = _nowTs;
-  // Paused while an exhibit is open so an FPS dip can't claw back card resolution, and
-  // during the initial settle window so load-in cost can't trigger a spurious DPR drop.
-  if (_nowTs >= _warmupUntil && !exhibitPhase && !activeExhibit && ++_drsFrame >= _DRS_INTERVAL) {
+  // Paused while an exhibit is open so an FPS dip can't claw back card resolution, during the
+  // initial settle window so load-in cost can't trigger a spurious DPR drop, and while the welcome
+  // card is open — the reveal is a second load-in burst (welcome's own renderer + texture warm-ups)
+  // long after the cold-start window, so judging it would drop resolution then climb back (a visible
+  // "throttle, then stabilise"). _dismissWelcome re-arms _warmupUntil so it re-judges on fresh frames.
+  if (_nowTs >= _warmupUntil && !exhibitPhase && !activeExhibit && !_welcomeOpen && ++_drsFrame >= _DRS_INTERVAL) {
     _drsFrame = 0;
+    // First judgement after the settle window: discard the average accumulated during cold-start
+    // (module eval + shader compile + first GPU-warmed frames) so those one-time slow frames
+    // can't be misread as a slow device and back resolution off — which on a hi-DPI display left
+    // the intro rendering at half-res for several seconds before climbing back. Judge only on
+    // post-settle frames.
+    if (!_emaReset) { _emaReset = true; _emaFrameMs = 1000 / 60; }
     const fps = 1000 / _emaFrameMs;
     if (fps < 54 && curDPR > MIN_DPR) {            // dropping frames — back off resolution fast
       curDPR = Math.max(MIN_DPR, curDPR - 0.2); _applyDPR();
-    } else if (fps > 58.5 && curDPR < MAX_DPR) {   // steady 60 — climb toward max gently
-      curDPR = Math.min(MAX_DPR, curDPR + 0.1); _applyDPR();
+    } else if (fps > 58.5 && curDPR < MAX_DPR) {   // steady 60 — climb back toward max
+      curDPR = Math.min(MAX_DPR, curDPR + 0.2); _applyDPR();
     }
   }
 
@@ -1804,6 +2785,13 @@ function animate() {
   player.position.z = Math.max(-BOUND, Math.min(BOUND, player.position.z));
   player.position.y = 0;
 
+  // Heavy warm-up idle gate: true stillness includes camera pan, not just movement — WASD/joystick
+  // already fold into `moving` above, but arrow-key look and a mobile touch-look drag (tLookId set)
+  // don't, so check them explicitly. _heavyCD counts down like iCD (dt-based, not wall-clock).
+  if (moving || keys['ArrowLeft'] || keys['ArrowRight'] || _joy.active || tLookId !== -1) _idleT = 0;
+  else _idleT += dt;
+  if (_heavyCD > 0) _heavyCD -= dt;
+
   // Orb pulse
   const pulse = 1 + Math.sin(t*2.7)*0.06;
   orbMesh.scale.setScalar(pulse);
@@ -1821,7 +2809,7 @@ function animate() {
   const _roomLight = _rSmooth * (1 - focusDimT * 0.94);
   ambientLight.intensity    = _roomLight * 0.15;
   beamLight.intensity       = Math.max(0, 1 - _rSmooth * 2.5) * 6.0 * (1 - focusDimT);
-  beamCone.material.opacity = Math.max(0, 1 - _rSmooth * 2.5) * 0.045 * (1 - focusDimT);
+  beamCone.material.opacity = Math.max(0, 1 - _rSmooth * 2.5) * BEAM_CONE_OPACITY * (1 - focusDimT);
   scene.fog.density         = FOG_BASE + focusDimT * 0.11;
 
   // Beam fade-in is folded into the single floater pass below. Track whether the reveal
@@ -1839,6 +2827,28 @@ function animate() {
   blobShadow.position.z = player.position.z;
   blobShadow.material.opacity = 0.72 - Math.sin(t*2.7)*0.08;
 
+  // Waypoint arrow — hovers above the orb during tutorial stage 3, pointing at the central welcome
+  // object (floater 0) so the visitor knows where to head. Fades in while that step is active, out
+  // once they arrive (tutStage advances), then frees itself.
+  if (_wayArrow) {
+    const _wayWant = tutStage === 3 ? 1 : 0;
+    _wayOpacity += (_wayWant - _wayOpacity) * Math.min(1, dt * 6);
+    if (_wayOpacity <= 0.002 && tutStage >= 4) {
+      _disposeWayArrow();
+    } else {
+      const _wayVis = _wayOpacity > 0.002;
+      _wayArrowGroup.visible = _wayVis;
+      if (_wayVis) {
+        const _wtx = floaters[0].mesh.position.x, _wtz = floaters[0].mesh.position.z;
+        _wayArrowGroup.position.set(player.position.x, 1.32 + Math.sin(t * 2.2) * 0.06, player.position.z);
+        _wayArrowGroup.rotation.y = Math.atan2(_wtx - player.position.x, _wtz - player.position.z);
+        _wayArrowMat.emissiveIntensity = (1.5 + Math.sin(t * 3.4) * 0.4) * _wayOpacity;
+        _wayArrowMat.opacity = _wayOpacity;
+        _wayAuraMat.opacity = 0.5 * _wayOpacity;
+      }
+    }
+  }
+
   // Dust motes — animated on the GPU (see moteMesh onBeforeCompile). No CPU loop / upload:
   // just advance time and feed the player position as uniforms.
   _moteUniforms.uTime.value   += dt * 0.04;
@@ -1852,11 +2862,10 @@ function animate() {
   // Tutorial step advancement
   if (tutStage === 2 && moving) _tutShow(3);
 
-  // Floaters — one indexed pass: bob/spin/track, beam fade-in, proximity glow, nearest
-  // trigger, and maintain the N nearest for the shared light pool. Indexed loop +
-  // preallocated nearest list = no per-frame closures or array allocations.
+  // Floaters — one indexed pass: bob/spin/track, beam fade-in, proximity glow, nearest trigger,
+  // and (mobile only) maintain the N nearest for the shared light pool.
   near.ref=null; near.dist=Infinity;
-  for (let k = 0; k < _poolNearest.length; k++) _poolNearest[k] = null;
+  for (let k = 0; k < _poolNearest.length; k++) _poolNearest[k] = null; // no-op on desktop (empty)
   for (let fi = 0; fi < floaters.length; fi++) {
     const f = floaters[fi];
     f.phase += dt;
@@ -1864,7 +2873,6 @@ function animate() {
     f.mesh.position.y = f.baseY + floatY;
     f.mesh.rotation.x += f.rotSpeed;
     f.mesh.rotation.y += f.rotSpeed*1.4;
-    if (f.light) f.light.position.copy(f.mesh.position);
 
     // Aura tracks main mesh exactly
     f.aura.position.copy(f.mesh.position);
@@ -1879,14 +2887,31 @@ function animate() {
     f.fShadow.position.x = f.mesh.position.x;
     f.fShadow.position.z = f.mesh.position.z;
     f.fShadow.material.opacity = 0.4 - floatY * 0.8;
-    if (f.floorSpot) {
+    if (f.floorSpot) { // mobile fake-beam floor disc tracks the floater
       f.floorSpot.position.x = f.mesh.position.x;
       f.floorSpot.position.z = f.mesh.position.z;
     }
 
-    // Beam fade-in with the reveal (was a separate pass) — skipped once the reveal is steady
-    if (_roomLightChanged && fi !== 0 && f.beamCone) {
-      if (f.beam) f.beam.intensity = _roomLight * 6.0;
+    // Seen-marker eye: hovers above visited exhibits so they're spottable from across the room.
+    // Hidden until the piece is opened (f._seen) — and hidden again while ANY exhibition is open
+    // (activeExhibit), so an eye never floats over the dimmed room behind an open exhibit.
+    if (f._seen) {
+      const h = f.seenHalo;
+      if (activeExhibit) {
+        h.visible = false;
+      } else {
+        f._haloFade = Math.min(1, (f._haloFade || 0) + dt * 1.6);
+        h.visible = true;
+        h.position.set(f.mesh.position.x, f.mesh.position.y + 0.7, f.mesh.position.z);
+        const pulse = 0.6 + Math.sin(t * 1.6 + f.phase) * 0.18;
+        h.material.opacity = f._haloFade * pulse * _rSmooth;
+      }
+    }
+
+    // Beam fade-in with the reveal — skipped once the reveal is steady. The cone shaft (every
+    // floater) and the mobile floor disc fade here; the desktop floor-splash SpotLights are driven
+    // by the shared pool below.
+    if (_roomLightChanged && fi !== 0) {
       f.beamCone.material.opacity = _roomLight * BEAM_CONE_OPACITY;
       if (f.floorSpot) f.floorSpot.material.opacity = _roomLight * BEAM_FLOOR_SPOT_OPACITY;
     }
@@ -1898,7 +2923,7 @@ function animate() {
     f.mesh.material.emissiveIntensity = (1.4 + prox * 3.2) * _rSmooth;
     f.aura.material.opacity = (0.07 + prox * 0.15) * _rSmooth;
     f.ring.material.opacity  = (0.36 + prox * 0.28) * _rSmooth;
-    f._lightI = (0.9 + prox * 2.2) * _rSmooth;  // consumed by the shared light pool
+    f._lightI = (0.9 + prox * 2.2) * _rSmooth;  // consumed by the shared point-light pool (all platforms)
     f._dist2  = dist2;
 
     if(!f._hidden && dist2<near.dist){ near.dist=dist2; if(dist2<EXHIBIT_TRIGGER_R2)near.ref=f; }
@@ -1909,7 +2934,14 @@ function animate() {
     // fire during the tutorial and stutter it. Exhibits can't be opened until the room is revealed
     // anyway, so warming them only once the tutorial ends loses nothing and keeps startup smooth.
     if (roomRevealed) {
-      if (f._photoSpec && !f._photoSpec._loaded && dist2 < EXHIBIT_PRELOAD_R2) _loadExhibitTexturesFor(f._photoSpec);
+      if (f._photoSpec && dist2 < EXHIBIT_PRELOAD_R2) {
+        if (!f._photoSpec._loaded) _loadExhibitTexturesFor(f._photoSpec);
+        // Promote this spec's queued info-card build to the front of _warmHeavy's drain (see
+        // _drainWarmQueue) so a player walking straight at an exhibit still gets it pre-built
+        // instead of paying the ~400ms synchronously at open. Guarded so it's a one-time flag
+        // write, not a per-frame one, once the player is within range.
+        else if (!f._photoSpec._cardUrgent) f._photoSpec._cardUrgent = true;
+      }
       // Generic one-shot preload hook any exhibit can attach to its floater (e.g. the CRT
       // pre-builds its model + textures on approach so its first open is hitch-free).
       if (f._preload && dist2 < EXHIBIT_PRELOAD_R2) { const fn = f._preload; f._preload = null; fn(); }
@@ -1917,8 +2949,9 @@ function animate() {
     // Advance tutorial when player reaches the octahedron
     if (tutStage === 3 && f === floaters[0] && dist2 < 7.84) _tutShow(4);
 
-    // Insertion into the fixed-size nearest list (ascending _dist2), no allocation
-    if (!f._hidden) {
+    // Insertion into the fixed-size nearest list (ascending _dist2), no allocation. Feeds the
+    // shared light pools below on every platform; hidden floaters are skipped so they stay dark.
+    if (_poolNearest.length && !f._hidden) {
       for (let k = 0; k < _poolNearest.length; k++) {
         const cur = _poolNearest[k];
         if (cur === null || dist2 < cur._dist2) {
@@ -1930,21 +2963,45 @@ function animate() {
     }
   }
 
-  // Drive the shared light pool from the nearest floaters collected above
+  // Drive the shared light pools from the nearest floaters collected above (all platforms). The
+  // point pool gives each nearby floater its proximity glow; the desktop spot pool adds the beam
+  // floor-splash for the nearest few (floater 0 keeps its own central beamLight, so it's skipped).
   for (let i = 0; i < _poolLights.length; i++) {
     const pl = _poolLights[i];
     const f  = _poolNearest[i];
-    if (f) {
-      pl.position.copy(f.mesh.position);
-      pl.color.setHex(f.color);
-      pl.intensity = f._lightI;
+    if (f) { pl.position.copy(f.mesh.position); pl.color.setHex(f.color); pl.intensity = f._lightI; }
+    else pl.intensity = 0;
+  }
+  for (let i = 0; i < _poolSpots.length; i++) {
+    const sp = _poolSpots[i];
+    const f  = _poolNearest[i];
+    if (f && f !== floaters[0]) {
+      sp.position.set(f.mesh.position.x, 13, f.mesh.position.z);
+      sp.target.position.set(f.mesh.position.x, 0.5, f.mesh.position.z);
+      sp.color.setHex(f.color);
+      sp.intensity = _roomLight * 6.0;
     } else {
-      pl.intensity = 0;
+      sp.intensity = 0;
     }
   }
 
   // Auto-close exhibit/crate when player walks away from the trigger floater
   _leaveExhibitRadius();
+
+  // Spread queued exhibit warm-up work across frames. Paused entirely while an exhibit is
+  // opening/closing/open (its spin-in animation keeps the full frame budget), and while the
+  // welcome card's reveal is still animating (revealT < 1) — that fade-in is its own load-in burst,
+  // so judging idleness during it would be premature. Once the reveal settles, though, keep
+  // draining even with the card still up: it's a static DOM overlay, so hitches behind it are
+  // invisible, and visitors spend several seconds reading it — pre-draining the backlog there means
+  // it doesn't all dump the instant they dismiss the card (which is what used to cause the
+  // post-dismiss hitching: every queued unit, including the ~400ms info-card builds, firing on the
+  // first few frames after dismissal). _drainWarmQueue gets the just-measured frame length so it
+  // can back off on a frame that already ran long, and whether the card is open so it can waive the
+  // heavy tier's idle requirement (but not its cooldown) while the visitor is just reading.
+  if (!exhibitPhase && !activeExhibit && (!_welcomeOpen || revealT >= 1)) {
+    _drainWarmQueue(isMobile ? dt : rawDt, _welcomeOpen);
+  }
 
   // Interact (Space / E) and dismiss (Escape — desktop only)
   const eDown = keys['KeyE'] || keys['Space'];
@@ -1970,12 +3027,18 @@ function animate() {
       _promptLastX = px; _promptLastY = py;
     }
     if (!_elPrompt.classList.contains('visible')) {
-      _elIprLabel.textContent = isMobile ? 'tap' : 'interact';
-      const iconEl = _elIprIcon;
+      const _seenHere = _isExhibitSeen(_exhibitByFloaterRef.get(near.ref));
       if (isMobile) {
-        iconEl.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="rgba(255,210,120,0.95)" stroke-width="1.5" width="16" height="16"><path d="M12 3v2M12 19v2M3 12H1M23 12h-2M18.36 5.64l-1.41 1.41M7.05 16.95l-1.41 1.41M18.36 18.36l-1.41-1.41M7.05 7.05L5.64 5.64"/><circle cx="12" cy="12" r="4" fill="rgba(255,180,60,0.15)"/></svg>`;
+        _elIprLabel.textContent = _seenHere ? 'tap to revisit' : 'tap';
+        _elIprIcon.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="rgba(255,210,120,0.95)" stroke-width="1.5" width="28" height="28"><path d="M12 3v2M12 19v2M3 12H1M23 12h-2M18.36 5.64l-1.41 1.41M7.05 16.95l-1.41 1.41M18.36 18.36l-1.41-1.41M7.05 7.05L5.64 5.64"/><circle cx="12" cy="12" r="4" fill="rgba(255,180,60,0.15)"/></svg>`;
       } else {
-        iconEl.innerHTML = `<span style="font-family:Georgia,serif;font-size:9px;letter-spacing:0.05em;color:rgba(255,220,140,0.95)">spc</span>`;
+        // Desktop dual interaction: clicking the object (or pressing Space) opens it. Spell both out
+        // — the bare "spc" circle read as a clickable button, so testers clicked it expecting that —
+        // and show a mouse-pointer-click glyph so the click affordance is unmistakable. The hint
+        // lives INSIDE the label so any other prompt's textContent= overwrites it cleanly (no stale).
+        _elIprLabel.innerHTML = `<span>${_seenHere ? 'click to revisit' : 'click to interact'}</span>`
+          + `<span class="ipr-alt">or press <kbd>space</kbd></span>`;
+        _elIprIcon.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="rgba(255,220,140,0.95)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="26" height="26"><path d="M14 4.1 12 6"/><path d="m5.1 8-2.9-.8"/><path d="m6 12-1.9 2"/><path d="M7.2 2.2 8 5.1"/><path d="M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z"/></svg>`;
       }
       _elPrompt.classList.add('visible');
     }
@@ -1994,14 +3057,13 @@ function animate() {
       const ry = (-_panelWp.y * 0.5 + 0.5) * window.innerHeight;
       _elPrompt.style.left = rx + 'px';
       _elPrompt.style.top  = (ry - 36) + 'px';
-      _elIprLabel.textContent = isMobile ? 'tap to focus' : 'focus';
-      const iconEl = _elIprIcon;
-      if (isMobile) {
-        iconEl.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="rgba(255,210,120,0.95)" stroke-width="1.5" width="16" height="16"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="rgba(255,180,60,0.35)"/></svg>`;
-      } else {
-        iconEl.innerHTML = `<span style="font-family:Georgia,serif;font-size:9px;letter-spacing:0.05em;color:rgba(255,220,140,0.95)">spc</span>`;
+      // Set content once on the show transition (position keeps updating every frame). Desktop now
+      // reads "click to focus / or press space" with a click glyph — clicking the aimed panel focuses
+      // it just like Space (see the click handler), matching the proximity prompt.
+      if (!_elPrompt.classList.contains('visible')) {
+        _renderFocusPrompt();
+        _elPrompt.classList.add('visible');
       }
-      _elPrompt.classList.add('visible');
     } else {
       _elPrompt.classList.remove('visible');
     }
@@ -2053,12 +3115,18 @@ function animate() {
     if (def) {
       def.open(player.position.x, player.position.z, yaw);
       activeExhibit = def;
+      _markExhibitSeen(def);
       iCD = 0.5;
     } else if (!_exhibitByFloaterRef.has(f)) {
-      showToast(f.message);
-      if (!roomRevealed && f === floaters[0]) {
-        roomRevealed = true;
-        _startExhibitPreloadDrain(); // trickle the gallery in; proximity prioritises the nearest
+      if (f === floaters[0]) {
+        showWelcomeCard();
+        if (!roomRevealed) {
+          roomRevealed = true;
+          _revealFloaters();           // bring the rest of the room's pieces into view + reach
+          _startExhibitPreloadDrain(); // trickle the gallery in; proximity prioritises the nearest
+        }
+      } else {
+        showToast(f.message);
       }
       if (tutStage === 4) _tutDismiss();
       iCD=1.0;
@@ -2085,6 +3153,11 @@ function animate() {
     _exhibitCtx.eEdge = eEdge; _exhibitCtx.escEdge = escEdge; _exhibitCtx.iCD = iCD;
     activeExhibit.update?.(_exhibitCtx);
     if (!activeExhibit.isActive()) activeExhibit = null;
+  }
+  // Once the last unseen exhibit has been opened and then closed, congratulate once.
+  if (_completionPending && !activeExhibit) {
+    _completionPending = false;
+    showToast("✦ You've explored every exhibit ✦");
   }
 
   // Exhibition animation tick
@@ -2266,6 +3339,7 @@ function animate() {
 
   renderer.render(scene, camera);
   _tickTutPreview();
+  _tickWelcomeFloaters();
   _mmFrame++;
   if (_mmFrame % (isMobile ? 3 : 2) === 0) drawMinimap();
 
@@ -2315,6 +3389,9 @@ const MM_R     = MM_SIZE / 2 - 1;
 // allocating 18 template strings every redraw.
 const _mmDotFill = floaterData.map(fd => `rgba(${(fd.color>>16)&0xff},${(fd.color>>8)&0xff},${fd.color&0xff},0.18)`);
 const _mmDotCore = floaterData.map(fd => `rgba(${(fd.color>>16)&0xff},${(fd.color>>8)&0xff},${fd.color&0xff},0.9)`);
+// Dimmer variants for VISITED exhibits — a ringed, recessed dot so unvisited pieces draw the eye.
+const _mmDotSeenFill = floaterData.map(fd => `rgba(${(fd.color>>16)&0xff},${(fd.color>>8)&0xff},${fd.color&0xff},0.07)`);
+const _mmDotSeenCore = floaterData.map(fd => `rgba(${(fd.color>>16)&0xff},${(fd.color>>8)&0xff},${fd.color&0xff},0.4)`);
 
 // Pre-bake the player marker (triangle + glow) once, so the per-frame redraw avoids
 // canvas shadowBlur — one of the most expensive 2d ops — and just drawImage's it.
@@ -2342,10 +3419,13 @@ function drawMinimap() {
   if (!roomRevealed) return;
   if (!_mmWrap.classList.contains('visible')) _mmWrap.classList.add('visible');
 
-  // Skip the whole redraw when the player hasn't moved or turned since last time.
-  if (Math.abs(player.position.x - _mmLastX) < 1e-3 &&
+  // Skip the whole redraw when the player hasn't moved or turned since last time — unless
+  // seen-state just changed (a piece opened while standing still alters its marker in place).
+  if (!_mmSeenDirty &&
+      Math.abs(player.position.x - _mmLastX) < 1e-3 &&
       Math.abs(player.position.z - _mmLastZ) < 1e-3 &&
       Math.abs(yaw - _mmLastYaw) < 1e-3) return;
+  _mmSeenDirty = false;
   _mmLastX = player.position.x; _mmLastZ = player.position.z; _mmLastYaw = yaw;
 
   const ctx = _mmCtx;
@@ -2384,14 +3464,31 @@ function drawMinimap() {
   // Floater dots — colours precomputed once (see _mmDotFill/_mmDotCore)
   floaters.forEach((f, i) => {
     const [fx, fz] = toMM(f.mesh.position.x, f.mesh.position.z);
-    ctx.beginPath();
-    ctx.arc(fx, fz, 4.5, 0, Math.PI * 2);
-    ctx.fillStyle = _mmDotFill[i];
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(fx, fz, 2.2, 0, Math.PI * 2);
-    ctx.fillStyle = _mmDotCore[i];
-    ctx.fill();
+    if (_isExhibitSeen(_exhibitByFloaterRef.get(f))) {
+      // Visited: recessed core inside a thin gold ring — reads as "done".
+      ctx.beginPath();
+      ctx.arc(fx, fz, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = _mmDotSeenFill[i];
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(fx, fz, 3.4, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255,225,150,0.85)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(fx, fz, 1.5, 0, Math.PI * 2);
+      ctx.fillStyle = _mmDotSeenCore[i];
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(fx, fz, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = _mmDotFill[i];
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(fx, fz, 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = _mmDotCore[i];
+      ctx.fill();
+    }
   });
 
   ctx.restore(); // end world rotation

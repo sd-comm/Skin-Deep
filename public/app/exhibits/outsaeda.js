@@ -1,5 +1,5 @@
 // ══════════════════════════════════════════
-//  EXHIBITION: Babaji's Britain  (floater 4 — photo carousel)
+//  EXHIBITION: OUTSAEDA  (floater 7 — photo carousel)
 // ══════════════════════════════════════════
 // A photo-carousel exhibition: a data file that builds its info card and registers
 // with the shared carousel engine in core (see js/core.js → registerPhotoExhibit).
@@ -8,9 +8,22 @@
 import { core, registerPhotoExhibit } from '../core.js';
 const { THREE } = core;
 
-function makeBabajisBritainCardTex() {
+function makeOutsaedaCardTex() {
+  // Mobile: a tall portrait card that fills the phone screen at focus (the landscape card below
+  // reads tiny there). Same content, laid out vertically by the shared core renderer.
+  if (window.matchMedia('(pointer: coarse)').matches) return core.buildInfoCardPortrait({
+    kicker: 'M O D E S T   S T R E E T W E A R',
+    title: ['OUTSAEDA'],
+    titleSize: 46,
+    byline: 'Saeedah Haque',
+    body: ['The abaya reinvented as techwear:', 'utilitarian, active streetwear for the', 'modern modest wardrobe.'],
+    credits: 'VFILES  ·  London  ·  modest tech wear',
+    handles: [{ handle: '@saeedahhaque', url: 'https://instagram.com/saeedahhaque' }],
+    links: [{ label: 'saeedahhaque.com', url: 'https://saeedahhaque.com/' }],
+  });
+
   const W = 512, H = 384;
-  const SS = window.matchMedia('(pointer: coarse)').matches ? 2 : 4; // 1024 / 2048 px — crisp at focus fill
+  const SS = window.matchMedia('(pointer: coarse)').matches ? 2 : 3; // 1024 / 1536 px — crisp at focus fill
   const cv = document.createElement('canvas');
   cv.width = W * SS; cv.height = H * SS;
   const ctx = cv.getContext('2d');
@@ -52,59 +65,70 @@ function makeBabajisBritainCardTex() {
 
   ctx.fillStyle = 'rgba(255,200,100,0.42)';
   ctx.font = '400 11px Georgia, serif';
-  ctx.fillText('P H O T O   E S S A Y', cx, 62);
+  ctx.fillText('M O D E S T   S T R E E T W E A R', cx, 62);
 
   ctx.fillStyle = 'rgba(255,238,175,0.98)';
-  ctx.font = '400 30px Georgia, serif';
+  ctx.font = '400 34px Georgia, serif';
   ctx.shadowColor = 'rgba(255,200,80,0.18)';
   ctx.shadowBlur = 14;
-  ctx.fillText("Babaji's Britain", cx, 110);
+  ctx.fillText('OUTSAEDA', cx, 112);
   ctx.shadowBlur = 0;
 
   ctx.strokeStyle = 'rgba(255,200,100,0.22)';
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(cx - 130, 130); ctx.lineTo(cx + 130, 130);
+  ctx.moveTo(cx - 130, 132); ctx.lineTo(cx + 130, 132);
   ctx.stroke();
 
   ctx.fillStyle = 'rgba(255,220,150,0.82)';
   ctx.font = '400 14px Georgia, serif';
-  ctx.fillText('Shizza Majeed', cx, 156);
+  ctx.fillText('Saeedah Haque', cx, 158);
 
   ctx.fillStyle = 'rgba(255,210,135,0.68)';
   ctx.font = '400 14px Georgia, serif';
-  ctx.fillText('Six decades of a Pakistani migrant', cx, 190);
-  ctx.fillText('grandfather woven into British life —', cx, 210);
-  ctx.fillText('sport, tea, flags & belonging.', cx, 230);
+  ctx.fillText('The abaya reinvented as techwear:', cx, 192);
+  ctx.fillText('utilitarian, active streetwear for the', cx, 212);
+  ctx.fillText('modern modest wardrobe.', cx, 232);
 
   ctx.fillStyle = 'rgba(255,200,100,0.52)';
   ctx.font = '400 11px Georgia, serif';
-  ctx.fillText('ROSL Arts Award 2025  ·  Portrait of Britain Vol. 8', cx, 278);
+  ctx.fillText('VFILES  ·  Modest Streetwear', cx, 278);
 
   ctx.strokeStyle = 'rgba(255,200,100,0.14)';
   ctx.beginPath();
-  ctx.moveTo(cx - 110, 294); ctx.lineTo(cx + 110, 294);
+  ctx.moveTo(cx - 110, 290); ctx.lineTo(cx + 110, 290);
   ctx.stroke();
 
-  ctx.fillStyle = 'rgba(255,200,100,0.38)';
-  ctx.font = '400 12px Georgia, serif';
-  ctx.fillText('@shizzamajeed', cx, 322);
+  // Links — the Instagram profile + the studio website, each a live hotspot clickable while
+  // focused; per-row prompts suppressed in favour of one shared prompt beneath.
+  const igHot = core.instagramLink(ctx, {
+    handle: '@saeedahhaque', url: 'https://instagram.com/saeedahhaque', cx, y: 310, W, H, noPrompt: true,
+  });
+  const siteHot = core.websiteLink(ctx, {
+    label: 'saeedahhaque.com', url: 'https://saeedahhaque.com/', cx, y: 334, W, H, noPrompt: true,
+  });
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(255,200,100,0.4)';
+  ctx.font = '400 9px Georgia, serif';
+  ctx.fillText('Click a link to open', cx, 354);
 
-  return new THREE.CanvasTexture(cv);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.userData = tex.userData || {}; // fresh textures can have undefined userData in this Three build
+  tex.userData.hotspots = [igHot, siteHot];
+  return tex;
 }
 
 registerPhotoExhibit({
-  id: 'babajis-britain',
-  floater: 4,
+  id: 'outsaeda',
+  floater: 7,
   paths: [
-    'images/babaji/babaji-from-ballo-to-britain.webp',
-    'images/babaji/babaji-a-familiar-taste.webp',
-    'images/babaji/babaji-five-oclock-tea.webp',
-    'images/babaji/babaji-fish-and-chips-after-jummah.webp',
-    'images/babaji/babaji-england-vs-pakistan.webp',
-    'images/babaji/babaji-the-three-lions.webp',
-    'images/babaji/babaji-brown-thumbs.webp',
-    'images/babaji/babaji-cherry-bakewells-gulab-jamun.webp',
+    'images/outsaeda/outsaeda-7.webp',
+    'images/outsaeda/outsaeda-1.webp',
+    'images/outsaeda/outsaeda-2.webp',
+    'images/outsaeda/outsaeda-6.webp',
+    'images/outsaeda/outsaeda-5.webp',
+    'images/outsaeda/outsaeda-4.webp',
+    'images/outsaeda/outsaeda-3.webp',
   ],
-  cardTex: makeBabajisBritainCardTex, // factory — built lazily by core (off the import path)
+  cardTex: makeOutsaedaCardTex, // factory — built lazily by core (off the import path)
 });

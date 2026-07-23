@@ -8,8 +8,16 @@
 <!-- Warm the critical-path fetches during HTML parse: the engine, the JS module graph,
      and the two textures visible in the first complete frame. -->
 <link rel="preload" as="script" href="three.min.js">
-<link rel="modulepreload" href="js/main.js">
-<link rel="modulepreload" href="js/core.js">
+<link rel="modulepreload" href="app/main.js">
+<link rel="modulepreload" href="app/core.js">
+<link rel="modulepreload" href="app/exhibits/alim-photographer.js">
+<link rel="modulepreload" href="app/exhibits/masjid-uncles.js">
+<link rel="modulepreload" href="app/exhibits/babajis-britain.js">
+<link rel="modulepreload" href="app/exhibits/outsaeda.js">
+<link rel="modulepreload" href="app/exhibits/jummah-aesthetics.js">
+<link rel="modulepreload" href="app/exhibits/vinyl-crate.js">
+<link rel="modulepreload" href="app/exhibits/crt-tv.js">
+<link rel="modulepreload" href="app/exhibits/mpc-2000.js">
 <link rel="preload" as="image" href="tile.webp" type="image/webp">
 <link rel="preload" as="image" href="orb_tex.webp" type="image/webp">
 <style>
@@ -47,6 +55,8 @@
     box-shadow: 0 0 18px rgba(255,180,60,0.45), 0 0 6px rgba(255,200,100,0.55), 0 2px 10px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,220,140,0.18);
     text-shadow: 0 0 14px rgba(255,200,100,0.95), 0 0 4px rgba(255,220,140,0.7);
   }
+  /* Camera glyph labelling the look/pan (← →) keys in the desktop control bar */
+  .ui-cam { display: block; filter: drop-shadow(0 0 6px rgba(255,180,60,0.18)); }
   #toast {
     position: fixed; top: 38%; left: 50%; transform: translate(-50%,-50%);
     background: rgba(5,3,1,0.82); border: 1px solid rgba(255,200,100,0.35);
@@ -95,6 +105,7 @@
     #toast { font-size: 12px; padding: 12px 20px; max-width: 240px;
              backdrop-filter: none; -webkit-backdrop-filter: none; }
     #tut-card { backdrop-filter: none; -webkit-backdrop-filter: none; }
+    #welcome-card { backdrop-filter: none; -webkit-backdrop-filter: none; max-width: 300px; padding: 22px 24px; }
     #exh-pan-card { backdrop-filter: none; -webkit-backdrop-filter: none; }
   }
 
@@ -108,17 +119,30 @@
   }
   #interact-prompt.visible { opacity: 1; }
   .ipr-label {
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
     font-family: Georgia, serif; font-size: 11px; letter-spacing: 0.12em;
     color: rgba(255,220,140,0.9); text-transform: uppercase;
     text-shadow: 0 0 10px rgba(255,180,60,0.8);
     animation: ipr-pulse 1.1s ease-in-out infinite;
   }
+  /* Desktop interact prompt: a smaller "or press SPACE" line beneath the main action, so the
+     dual click / keyboard interaction is spelled out (the bare circle read as a clickable button). */
+  .ipr-label .ipr-alt {
+    display: flex; align-items: center; gap: 6px;
+    color: rgba(255,220,140,0.6); text-shadow: none;   /* same size as the action line; dimmer + no glow for hierarchy */
+  }
+  .ipr-label .ipr-alt kbd {
+    font-family: Georgia, serif; font-size: 10px; letter-spacing: 0.06em;
+    color: rgba(255,225,150,0.95); padding: 2px 7px;
+    border: 1px solid rgba(255,200,100,0.5); border-radius: 4px;
+    background: rgba(0,0,0,0.5); box-shadow: 0 0 7px rgba(255,180,60,0.3);
+  }
   .ipr-icon {
-    width: 28px; height: 28px;
-    border: 1.5px solid rgba(255,200,100,0.7); border-radius: 50%;
+    width: 52px; height: 52px;
+    border: 2px solid rgba(255,200,100,0.7); border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
     background: rgba(0,0,0,0.45);
-    box-shadow: 0 0 14px rgba(255,180,60,0.55), 0 0 32px rgba(255,180,60,0.2);
+    box-shadow: 0 0 18px rgba(255,180,60,0.55), 0 0 42px rgba(255,180,60,0.2);
     animation: ipr-pulse 1.1s ease-in-out infinite;
   }
   .ipr-icon svg { display: block; }
@@ -263,21 +287,181 @@
     box-shadow: 0 4px 16px rgba(0,0,0,0.6);
   }
   #mpc-yt-close:hover { background: rgba(28,22,16,0.95); }
-
-  /* YouTube embed that fills the focused CRT screen window. JS sets left/top/width/height
-     per-frame to track the screen mesh's projected rectangle, so the clip plays "inside" the
-     TV glass. z-index sits below the focus-escape-hint (25) so the "esc back" hint stays visible. */
-  #crt-yt-embed {
-    position: fixed; top: 0; left: 0; width: 0; height: 0; z-index: 24;
-    overflow: hidden; background: #000; border-radius: 10px;  /* echo the CRT glass corners */
-    opacity: 0; pointer-events: none;
-    transition: opacity 0.4s ease;
+  /* Reload affordance — mirror of the close button on the opposite corner. */
+  #mpc-yt-reload {
+    position: absolute; top: -14px; left: -14px; z-index: 1;
+    width: 34px; height: 34px; border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.25); background: rgba(8,6,4,0.92); color: #f0e9da;
+    font: 400 17px/1 Arial, sans-serif; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.6);
+    font-variant-emoji: text;
   }
-  #crt-yt-embed.visible { opacity: 1; pointer-events: auto; }
-  /* Channel-change blink: fade out fast (showing the live WebGL snow behind), then .visible
-     fades it back in. Declared after .visible so it wins on equal specificity. */
-  #crt-yt-embed.switching { opacity: 0; transition: opacity 0.06s linear; }
-  #crt-yt-embed iframe { width: 100%; height: 100%; border: 0; display: block; }
+  #mpc-yt-reload:hover { background: rgba(28,22,16,0.95); }
+
+  /* Dismissable exhibit guidance card (top-centre, clear of the focused content). Shared by
+     the MPC pads, the CRT screen, and the vinyl crate; each shows ALONGSIDE its button pill. */
+  .exhibit-guide {
+    position: fixed; top: 24px; left: 50%;
+    transform: translateX(-50%) translateY(-10px);
+    z-index: 26; width: calc(100% - 36px); max-width: 360px;
+    padding: 16px 20px; border-radius: 14px;
+    background: rgba(5,3,1,0.82); border: 1px solid rgba(255,200,100,0.3);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 12px 48px rgba(0,0,0,0.9), 0 0 50px rgba(255,180,60,0.06), inset 0 1px 0 rgba(255,200,100,0.1);
+    color: rgba(255,225,160,0.95); font-family: Georgia, serif;
+    letter-spacing: 0.04em; line-height: 1.7;
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.45s ease, transform 0.45s ease;
+  }
+  .exhibit-guide.visible { opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+  .exhibit-guide-title {
+    font-size: 10px; color: rgba(255,200,100,0.5); letter-spacing: 0.2em;
+    text-transform: uppercase; margin-bottom: 9px;
+  }
+  .exhibit-guide-body { font-size: 13px; }
+  .exhibit-guide-body b { color: rgba(255,215,130,1); font-weight: normal; }
+  .exhibit-guide-body .feh-key { display: inline-flex; vertical-align: middle; margin: 0 1px; }
+  .exhibit-guide-close {
+    position: absolute; top: 7px; right: 9px;
+    width: 26px; height: 26px; border-radius: 50%;
+    border: 1px solid rgba(255,200,100,0.25); background: rgba(8,6,4,0.6);
+    color: rgba(255,225,160,0.9); font: 400 18px/1 Georgia, serif; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .exhibit-guide-close:hover { background: rgba(40,30,18,0.9); }
+
+  /* CRT "channels" — a CENTERED modal lightbox, the same ad-blocker-safe structure as #mpc-yt-embed.
+     A fixed, JS-repositioned iframe reads as a floating/sticky video player and gets cosmetically
+     filtered (that's what hid the old screen-pinned CRT embed); a centered modal does not. The retro
+     TV look below (bezel, scanlines, vignette, static-blink) is pure CSS dressing over that safe
+     structure — it does NOT touch positioning. Two-level like the MPC: the fixed OUTER element does
+     NOT clip; the inner #crt-yt-frame does the overflow:hidden + radius clip (clipping a cross-origin
+     iframe on the fixed element ITSELF renders it blank in skindeepmag's nested production iframe). */
+  #crt-yt-embed {
+    position: fixed; top: 50%; left: 50%;
+    transform: translate(-50%, -50%) scale(0.92);
+    width: min(94vw, 820px); z-index: 30;
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.45s ease, transform 0.45s ease;
+  }
+  #crt-yt-embed.visible {
+    opacity: 1; pointer-events: auto;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  #crt-yt-embed:focus { outline: none; }  /* focus is pulled here to keep Escape working — no ring */
+  /* The set sits between two channel dials (desktop); the frame flexes, the knobs are fixed. */
+  #crt-yt-stage { display: flex; align-items: center; justify-content: center; gap: 16px; }
+  /* The set: a chunky retro bezel framing the 16:9 glass. aspect-ratio (not padding-top) so it
+     keeps 16:9 as a flex item once the side knobs claim horizontal space. */
+  #crt-yt-frame {
+    position: relative; flex: 1 1 auto; min-width: 0; aspect-ratio: 16 / 9;
+    border-radius: 14px; overflow: hidden; background: #000;
+    border: 10px solid #2a2622;
+    box-shadow:
+      0 14px 48px rgba(0,0,0,0.8),
+      0 0 26px rgba(120,220,150,0.16),                 /* faint green CRT glow */
+      inset 0 0 0 2px rgba(255,255,255,0.05),
+      inset 0 0 42px rgba(0,0,0,0.7);                  /* darken toward the bezel */
+  }
+  /* Channel dials flanking the screen — chrome knobs with a pointer notch that turns on each
+     change (in sync with the cabinet's 3D dials). Pure DOM siblings of the iframe, so they have
+     ZERO ad-block bearing. Hidden on coarse pointers (no room) → the bottom ◀/▶ bar takes over. */
+  /* Matches the cabinet's 3D dials: a brushed-chrome RING (#bcc0c6) around a dark glossy charcoal
+     CAP (#121316) with a near-white POINTER (#e4e7ea). The button background is the chrome rim;
+     the inset .crt-knob-face is the cap (and what rotates). */
+  .crt-knob {
+    flex: none; width: 58px; height: 58px; border-radius: 50%; cursor: pointer; padding: 0;
+    border: none; position: relative;
+    background: radial-gradient(circle at 38% 30%, #e3e5e8 0%, #bcc0c6 42%, #9a9ea4 72%, #7e8288 100%);
+    box-shadow: 0 4px 14px rgba(0,0,0,0.6), 0 0 18px rgba(120,220,150,0.16);
+  }
+  .crt-knob:hover { box-shadow: 0 4px 14px rgba(0,0,0,0.6), 0 0 26px rgba(150,240,170,0.45); }
+  .crt-knob:active { transform: scale(0.94); }
+  .crt-knob-face {
+    position: absolute; inset: 6px; border-radius: 50%;
+    background:
+      radial-gradient(circle at 36% 28%, rgba(255,255,255,0.20) 0%, rgba(255,255,255,0.04) 28%, rgba(0,0,0,0) 48%),
+      radial-gradient(circle at 50% 62%, #1c1e22 0%, #121316 56%, #090a0c 100%);
+    box-shadow: inset 0 1px 2px rgba(255,255,255,0.12), inset 0 -2px 5px rgba(0,0,0,0.65);
+    transition: transform 0.3s cubic-bezier(.2,.85,.25,1);
+  }
+  /* white pointer line from near the cap's top edge toward its centre (orbits as the cap turns) */
+  .crt-knob-face::before {
+    content: ""; position: absolute; top: 5px; left: 50%; width: 3px; height: 38%;
+    margin-left: -1.5px; border-radius: 2px;
+    background: #e4e7ea; box-shadow: 0 0 4px rgba(228,231,234,0.55);
+  }
+  #crt-yt-frame iframe {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; display: block;
+  }
+  /* Loading facade: the channel's YouTube thumbnail + spinner paint instantly while the player
+     loads, then crossfade out once it's ready (#crt-yt-frame gets .loaded). Mirrors the MPC. */
+  #crt-yt-poster {
+    position: absolute; inset: 0; z-index: 1; pointer-events: none;
+    background: #05080a center / cover no-repeat;
+    transition: opacity 0.28s ease;
+  }
+  #crt-yt-spin {
+    position: absolute; top: 50%; left: 50%; z-index: 2; pointer-events: none;
+    width: 42px; height: 42px; margin: -21px 0 0 -21px; border-radius: 50%;
+    border: 3px solid rgba(255,255,255,0.16);
+    border-top-color: rgba(150,240,170,0.95);   /* CRT-green accent */
+    box-shadow: 0 0 14px rgba(120,220,150,0.35);
+    animation: crt-spin 0.8s linear infinite;
+    transition: opacity 0.28s ease;
+  }
+  @keyframes crt-spin { to { transform: rotate(360deg); } }
+  /* Scanlines + vignette over the glass (purely cosmetic; never eats clicks). */
+  #crt-yt-scan {
+    position: absolute; inset: 0; z-index: 3; pointer-events: none;
+    background:
+      repeating-linear-gradient(to bottom, rgba(0,0,0,0.16) 0 1px, rgba(0,0,0,0) 1px 3px),
+      radial-gradient(120% 120% at 50% 50%, rgba(0,0,0,0) 58%, rgba(0,0,0,0.45) 100%);
+  }
+  #crt-yt-frame.loaded #crt-yt-poster,
+  #crt-yt-frame.loaded #crt-yt-spin { opacity: 0; }
+  /* Channel-change static-blink: drop the iframe out fast (the new channel's poster shows through),
+     then it fades back as the player loads. Declared after .loaded so it wins on equal specificity. */
+  #crt-yt-frame.switching iframe { opacity: 0; transition: opacity 0.06s linear; }
+  /* On-screen channel bar under the set (works on desktop + mobile). */
+  #crt-yt-controls {
+    display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 14px;
+  }
+  #crt-yt-controls button {
+    width: 44px; height: 34px; border-radius: 7px; cursor: pointer;
+    border: 1px solid rgba(150,240,170,0.35); background: rgba(10,16,12,0.92);
+    color: rgba(170,245,190,0.95); font: 400 15px/1 Arial, sans-serif;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 3px 12px rgba(0,0,0,0.5);
+    /* Reinforce the per-glyph VS-15 (see the ◀/▶ markup): keep the ◀/▶ codepoints as flat
+       text glyphs, never iOS colour emoji. Declarative form for Safari 17+ / Chrome 111+. */
+    font-variant-emoji: text;
+  }
+  #crt-yt-controls button:hover { background: rgba(22,40,28,0.95); color: rgba(200,255,215,1); }
+  #crt-ch-label {
+    min-width: 96px; text-align: center;
+    font: 700 13px/1 monospace; letter-spacing: 0.12em;
+    color: rgba(150,240,170,0.92); text-shadow: 0 0 8px rgba(120,220,150,0.4);
+  }
+  /* Desktop drives channels with the side knobs (+ arrow keys), so the bottom ◀/▶ are hidden and
+     only the CH readout shows. On coarse pointers there's no room for side dials → flip it: hide
+     the knobs, show the bottom ◀/▶ bar. */
+  #crt-ch-prev, #crt-ch-next { display: none; }
+  @media (pointer: coarse) {
+    .crt-knob { display: none; }
+    #crt-yt-stage { gap: 0; }
+    #crt-ch-prev, #crt-ch-next { display: flex; }
+  }
+  #crt-yt-close {
+    position: absolute; top: -16px; right: -16px; z-index: 4;
+    width: 34px; height: 34px; border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.25); background: rgba(8,10,8,0.92); color: #e8f3ea;
+    font: 400 22px/1 Georgia, serif; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.6);
+  }
+  #crt-yt-close:hover { background: rgba(22,34,24,0.95); }
 
   /* Crate prev/next reuse the exhibit carousel nav style (side, vertically centred).
      Desktop cycles records with the up/down arrow keys, so the side buttons are mobile-only. */
@@ -321,8 +505,26 @@
     font-family: Georgia, serif; font-size: 10px; letter-spacing: 0.12em;
     color: rgba(255,210,135,0.7); text-transform: uppercase;
   }
+  /* Hint segment separator — a faint inline dot between segments on desktop; hidden on mobile,
+     where segments stack instead (see the coarse rule). */
+  .feh-sep { opacity: 0.35; margin: 0 6px; }
+  /* Segment wrapper. display:contents makes it vanish from layout on desktop — its spans act as
+     direct flex children, so the dotted single-line pill is byte-identical to before. On mobile
+     it becomes a real centred row (coarse rule below). */
+  .feh-seg { display: contents; }
   @media (pointer: coarse) {
-    #focus-escape-hint { backdrop-filter: none; -webkit-backdrop-filter: none; }
+    /* Narrow phones: a multi-segment hint — e.g. CRT's "◀ ▶ change channel · tap away to close
+       · ↻ reload if it won't play" — overflows on one nowrap line. Wrap whole segments, centred:
+       the two short segments sit on the first row and the longer one centres on a row below
+       (2-on-top, 1-underneath). Separators are hidden; each segment stays intact as one unit. */
+    #focus-escape-hint {
+      backdrop-filter: none; -webkit-backdrop-filter: none;
+      max-width: calc(100vw - 16px);
+      flex-wrap: wrap; justify-content: center; align-items: center;
+      white-space: normal; gap: 4px 14px;
+    }
+    #focus-escape-hint .feh-seg { display: flex; align-items: center; justify-content: center; gap: 5px; }
+    #focus-escape-hint .feh-sep { display: none; }
   }
 
   /* Crate record cycling hint (desktop keyboard only) */
@@ -354,6 +556,22 @@
     animation: crate-nav-hint-pulse 1.2s ease-in-out infinite;
   }
 
+  /* Desktop: make the guided focus/browse hint pills much larger & more visible */
+  @media (pointer: fine) {
+    #focus-escape-hint, #crate-browse-hint {
+      bottom: 40px; gap: 13px; padding: 13px 28px; border-radius: 32px;
+      border-color: rgba(255,200,100,0.3);
+      box-shadow: 0 6px 32px rgba(0,0,0,0.85), inset 0 1px 0 rgba(255,200,100,0.1);
+    }
+    #focus-escape-hint .feh-key, #crate-browse-hint .feh-key {
+      font-size: 16px; padding: 5px 12px; border-radius: 6px;
+    }
+    #focus-escape-hint .feh-label, #crate-browse-hint .feh-label {
+      font-size: 16px;
+    }
+    #crate-browse-hint .cbh-keys { gap: 7px; }
+  }
+
   #tut-overlay {
     position: fixed; inset: 0; z-index: 30; pointer-events: none;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -379,6 +597,40 @@
   #tut-hint {
     display: flex; align-items: center; justify-content: center;
     gap: 10px; min-height: 0;
+  }
+
+  /* ── WELCOME CARD (shown when the room is first opened) ── */
+  #welcome-overlay {
+    position: fixed; inset: 0; z-index: 31; pointer-events: none;
+    display: flex; align-items: center; justify-content: center;
+    opacity: 1; transition: opacity 0.5s ease;
+  }
+  #welcome-overlay.hidden { opacity: 0; pointer-events: none; }
+  #welcome-card {
+    background: rgba(5,3,1,0.78); border: 1px solid rgba(255,200,100,0.3);
+    border-radius: 14px; padding: 28px 34px; text-align: left;
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 12px 48px rgba(0,0,0,0.9), 0 0 60px rgba(255,180,60,0.06), inset 0 1px 0 rgba(255,200,100,0.1);
+    max-width: 360px; color: rgba(255,225,160,0.95);
+    font-family: Georgia, serif; letter-spacing: 0.04em; line-height: 1.8;
+    pointer-events: none;
+  }
+  #welcome-title {
+    font-size: 10px; color: rgba(255,200,100,0.45); letter-spacing: 0.2em;
+    text-transform: uppercase; margin-bottom: 14px; text-align: center;
+  }
+  #welcome-body { font-size: 13px; }
+  #welcome-body p { margin: 0 0 10px; }
+  #welcome-body p:last-child { margin-bottom: 0; }
+  #welcome-body b { color: rgba(255,215,130,1); font-weight: normal; }
+  #welcome-floaters-canvas {
+    display: block; width: 100%; height: 46px; margin: 12px 0 14px;
+    border-top: 1px solid rgba(255,200,100,0.14);
+    border-bottom: 1px solid rgba(255,200,100,0.14);
+  }
+  #welcome-dismiss {
+    margin-top: 18px; text-align: center; font-size: 10px;
+    color: rgba(255,200,100,0.4); letter-spacing: 0.18em; text-transform: uppercase;
   }
 
   /* Swipe arrows — mobile look tutorial */
@@ -561,6 +813,38 @@
     font-family: Georgia, serif; font-size: 9px; letter-spacing: 0.18em;
     text-transform: uppercase; color: rgba(255,200,100,0.35);
   }
+  #minimap-progress {
+    text-align: center; margin-top: 2px;
+    font-family: Georgia, serif; font-size: 11px; letter-spacing: 0.16em;
+    color: rgba(255,210,130,0.6);
+    transition: color 0.6s ease, text-shadow 0.6s ease;
+  }
+  #minimap-progress.complete {
+    color: rgba(255,232,150,0.95);
+    text-shadow: 0 0 10px rgba(255,190,80,0.6);
+  }
+
+  /* ── SKIN DEEP RETURN LINK ── always-visible top-left redirect to the magazine */
+  #sd-return {
+    position: fixed; top: 14px; left: 14px; z-index: 40;
+    display: flex; align-items: center; gap: 6px;
+    padding: 6px 11px; border-radius: 20px;
+    font-family: Georgia, serif; font-size: 10px; letter-spacing: 0.14em;
+    text-transform: uppercase; text-decoration: none;
+    color: rgba(255,215,140,0.7);
+    background: rgba(4,2,0,0.55);
+    border: 1px solid rgba(255,200,100,0.22);
+    box-shadow: 0 2px 12px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,200,100,0.06);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+  }
+  #sd-return:hover {
+    color: rgba(255,228,160,0.95);
+    border-color: rgba(255,200,100,0.5);
+    background: rgba(8,5,1,0.7);
+  }
+  #sd-return svg { display: block; opacity: 0.8; }
+  @media (pointer: coarse) { #sd-return { backdrop-filter: none; -webkit-backdrop-filter: none; } }
 
   /* ── SPLASH / LOADING ── painted on first parse (no JS); core.js adds .hidden after ~1s.
      Deliberately minimal and compositor-friendly: a STATIC orb glow (no animation that could
@@ -614,6 +898,10 @@
 <!-- Splash: veils the cold-start (shader compile + first frames + camera settle) for ~1s, then
      core.js fades it out. Purely CSS-driven: a static orb glow + a loading bar that fills via a
      compositor-only transform, so it stays smooth even while the GPU is warming up behind it. -->
+<a id="sd-return" href="https://skindeepmag.com/seasons/faith" target="_top" rel="noopener" aria-label="Return to Skin Deep">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M15 18l-6-6 6-6"/></svg>
+  Skin Deep
+</a>
 <div id="splash">
   <div class="splash-orb"></div>
   <div class="splash-title">YAQEEN</div>
@@ -632,6 +920,7 @@
     space
   </div>
   <div style="display:flex;flex-direction:column;gap:6px;align-items:center">
+    <svg class="ui-cam" viewBox="0 0 24 24" fill="none" stroke="rgba(255,200,100,0.5)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" width="24" height="24"><path d="M15 10l4.553-2.069A1 1 0 0121 8.87v6.258a1 1 0 01-1.447.894L15 14"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg>
     <div style="display:flex;gap:6px">
       <div class="key" id="key-left">←</div>
       <div class="key" id="key-right">→</div>
@@ -653,15 +942,66 @@
 </div>
 <div id="mpc-yt-embed">
   <button id="mpc-yt-close" aria-label="close">&times;</button>
+  <!-- ↻ re-kicks the current clip when YouTube throws its transient "try again later" playback
+       error (server-side; can't be caught in the cross-origin frame). Mirrors the close button. -->
+  <button id="mpc-yt-reload" aria-label="reload" title="Reload (if the video won't play)">&#8635;&#xFE0E;</button>
   <div id="mpc-yt-frame">
     <iframe id="mpc-yt-iframe" scrolling="no" frameborder="no" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>
     <div id="mpc-yt-poster"></div>
     <div id="mpc-yt-spin"></div>
   </div>
 </div>
-<!-- YouTube embed that plays inside the focused CRT screen window (JS sizes it to fit). -->
+<!-- Dismissable guidance cards (shared .exhibit-guide styling), one per interactive piece.
+     Each is filled + toggled by its own exhibit module; the × sets a session-dismiss flag. -->
+<div id="mpc-pad-guide" class="exhibit-guide">
+  <button id="mpc-pad-guide-close" class="exhibit-guide-close" aria-label="dismiss">&times;</button>
+  <div class="exhibit-guide-title">The drum pads</div>
+  <div id="mpc-pad-guide-body" class="exhibit-guide-body"></div>
+</div>
+<div id="crt-guide" class="exhibit-guide">
+  <button id="crt-guide-close" class="exhibit-guide-close" aria-label="dismiss">&times;</button>
+  <div class="exhibit-guide-title">The television</div>
+  <div id="crt-guide-body" class="exhibit-guide-body"></div>
+</div>
+<div id="crate-guide" class="exhibit-guide">
+  <button id="crate-guide-close" class="exhibit-guide-close" aria-label="dismiss">&times;</button>
+  <div class="exhibit-guide-title">The record crate</div>
+  <div id="crate-guide-body" class="exhibit-guide-body"></div>
+</div>
+<div id="exhibit-guide" class="exhibit-guide">
+  <button id="exhibit-guide-close" class="exhibit-guide-close" aria-label="dismiss">&times;</button>
+  <div class="exhibit-guide-title">The photographs</div>
+  <div id="exhibit-guide-body" class="exhibit-guide-body"></div>
+</div>
+<!-- CRT "channels": a CENTERED modal lightbox, structurally identical to #mpc-yt-embed (the
+     known-good embed that ad-blockers leave alone — a fixed, JS-repositioned iframe reads as a
+     floating/sticky video player and gets cosmetically filtered, which is what blocked the old
+     screen-pinned CRT embed). Retro CRT character is pure CSS dressing (bezel + scanlines +
+     static-blink), NOT positioning. Two-level: composited outer → #crt-yt-frame does the clip. -->
 <div id="crt-yt-embed">
-  <iframe id="crt-yt-iframe" scrolling="no" frameborder="no" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>
+  <button id="crt-yt-close" aria-label="close">&times;</button>
+  <div id="crt-yt-stage">
+    <button id="crt-knob-prev" class="crt-knob" aria-label="previous channel"><span class="crt-knob-face"></span></button>
+    <div id="crt-yt-frame">
+      <iframe id="crt-yt-iframe" scrolling="no" frameborder="no" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>
+      <div id="crt-yt-poster"></div>
+      <div id="crt-yt-spin"></div>
+      <div id="crt-yt-scan"></div>
+    </div>
+    <button id="crt-knob-next" class="crt-knob" aria-label="next channel"><span class="crt-knob-face"></span></button>
+  </div>
+  <div id="crt-yt-controls">
+    <!-- &#xFE0E; = VARIATION SELECTOR-15 (text presentation). ◀/▶ are dual-presentation
+         codepoints that iOS Safari otherwise renders as colour "play/reverse" emoji,
+         ignoring font-family; VS-15 forces the flat monochrome glyph on every platform. -->
+    <button id="crt-ch-prev" aria-label="previous channel">&#9664;&#xFE0E;</button>
+    <span id="crt-ch-label">CH 01 / 09</span>
+    <button id="crt-ch-next" aria-label="next channel">&#9654;&#xFE0E;</button>
+    <!-- ↻ re-kicks the current channel when YouTube throws its transient "try again later"
+         playback error (server-side; can't be caught in the cross-origin frame). VS-15 keeps
+         the glyph flat, never an iOS colour emoji — same reason as the ◀/▶ above. -->
+    <button id="crt-ch-reload" aria-label="reload channel" title="Reload (if the video won't play)">&#8635;&#xFE0E;</button>
+  </div>
 </div>
 <button id="crate-prev-btn" class="exhibit-nav-btn" aria-label="previous record">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M15 18l-6-6 6-6"/></svg>
@@ -687,9 +1027,17 @@
     <div id="tut-hint"></div>
   </div>
 </div>
+<div id="welcome-overlay" class="hidden">
+  <div id="welcome-card">
+    <div id="welcome-title">Welcome to the exhibition</div>
+    <div id="welcome-body"></div>
+    <div id="welcome-dismiss"></div>
+  </div>
+</div>
 <div id="minimap-wrap">
   <canvas id="minimap" width="120" height="120"></canvas>
   <div id="minimap-label">map</div>
+  <div id="minimap-progress" aria-hidden="true">0 / 0</div>
 </div>
 <div id="mobile-controls">
   <div id="joystick-zone">
@@ -703,6 +1051,6 @@
      cold load and lets Cloudflare cache it with the app. defer so HTML parsing (and the
      load veil's first paint) isn't blocked; deferred + module scripts still run in order. -->
 <script defer src="three.min.js"></script>
-<script type="module" src="js/main.js"></script>
+<script type="module" src="app/main.js"></script>
 </body>
 </html>

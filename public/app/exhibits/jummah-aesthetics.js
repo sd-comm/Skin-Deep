@@ -9,8 +9,25 @@ import { core, registerPhotoExhibit } from '../core.js';
 const { THREE } = core;
 
 function makeJummahCardTex() {
+  // Mobile: a tall portrait card that fills the phone screen at focus (the landscape card below
+  // reads tiny there). Same content, laid out vertically by the shared core renderer.
+  if (window.matchMedia('(pointer: coarse)').matches) return core.buildInfoCardPortrait({
+    kicker: 'P H O T O   E X H I B I T I O N',
+    title: ['Jummah Aesthetics'],
+    titleSize: 38,
+    tagline: 'British Muslim men & their sartorial choices',
+    byline: 'Rehan Jamil  ·  curated by Dr Fatima Rajina',
+    body: ['What men wear to Friday prayers at', 'four East London mosques: thobes,', 'kameez & streetwear as living faith.'],
+    credits: 'Oxford House, Bethnal Green  ·  The Guardian',
+    handles: [
+      { handle: '@rehanwjamil', url: 'https://www.instagram.com/rehanwjamil/' },
+      { handle: '@fatima.rajina', url: 'https://www.instagram.com/fatima.rajina/' },
+    ],
+    links: [{ label: 'The Guardian', url: 'https://www.theguardian.com/fashion/2024/dec/03/go-bright-or-go-gucci-british-muslim-men-discuss-what-they-wear-to-friday-prayers' }],
+  });
+
   const W = 512, H = 384;
-  const SS = window.matchMedia('(pointer: coarse)').matches ? 2 : 4; // 1024 / 2048 px — crisp at focus fill
+  const SS = window.matchMedia('(pointer: coarse)').matches ? 2 : 3; // 1024 / 1536 px — crisp at focus fill
   const cv = document.createElement('canvas');
   cv.width = W * SS; cv.height = H * SS;
   const ctx = cv.getContext('2d');
@@ -78,7 +95,7 @@ function makeJummahCardTex() {
   ctx.fillStyle = 'rgba(255,210,135,0.68)';
   ctx.font = '400 14px Georgia, serif';
   ctx.fillText('What men wear to Friday prayers at', cx, 196);
-  ctx.fillText('four East London mosques — thobes,', cx, 216);
+  ctx.fillText('four East London mosques: thobes,', cx, 216);
   ctx.fillText('kameez & streetwear as living faith.', cx, 236);
 
   ctx.fillStyle = 'rgba(255,200,100,0.52)';
@@ -87,14 +104,29 @@ function makeJummahCardTex() {
 
   ctx.strokeStyle = 'rgba(255,200,100,0.14)';
   ctx.beginPath();
-  ctx.moveTo(cx - 110, 294); ctx.lineTo(cx + 110, 294);
+  ctx.moveTo(cx - 110, 290); ctx.lineTo(cx + 110, 290);
   ctx.stroke();
 
-  ctx.fillStyle = 'rgba(255,200,100,0.38)';
-  ctx.font = '400 12px Georgia, serif';
-  ctx.fillText('@oxfordhouse1884', cx, 322);
+  // Links — the photographer + curator Instagrams and the Guardian feature, each a live hotspot
+  // clickable while focused; per-row prompts suppressed in favour of one shared prompt beneath.
+  const ig1 = core.instagramLink(ctx, {
+    handle: '@rehanwjamil', url: 'https://www.instagram.com/rehanwjamil/', cx, y: 308, W, H, noPrompt: true,
+  });
+  const ig2 = core.instagramLink(ctx, {
+    handle: '@fatima.rajina', url: 'https://www.instagram.com/fatima.rajina/', cx, y: 330, W, H, noPrompt: true,
+  });
+  const siteHot = core.websiteLink(ctx, {
+    label: 'The Guardian', url: 'https://www.theguardian.com/fashion/2024/dec/03/go-bright-or-go-gucci-british-muslim-men-discuss-what-they-wear-to-friday-prayers', cx, y: 352, W, H, noPrompt: true,
+  });
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(255,200,100,0.4)';
+  ctx.font = '400 9px Georgia, serif';
+  ctx.fillText('Click a link to open', cx, 366);
 
-  return new THREE.CanvasTexture(cv);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.userData = tex.userData || {}; // fresh textures can have undefined userData in this Three build
+  tex.userData.hotspots = [ig1, ig2, siteHot];
+  return tex;
 }
 
 registerPhotoExhibit({
