@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Digital Exhibition Faith — tour stage</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!--
+  RECORDING STAGE for the scripted walkthrough (app/tour.js).
+
+  The experience sizes its whole HUD off window.innerWidth/innerHeight, so the only
+  way to guarantee a true 16:9 HD frame is to give it a viewport that IS 16:9 HD.
+  This page does exactly that: the experience runs in an iframe locked to 1920×1080
+  (?size=1280x720 for 720p), which is what it renders and lays out against.
+
+  The iframe is then CSS-scaled DOWN to fit whatever window you're viewing in — never
+  up, so nothing is ever softened by upscaling. Go fullscreen (F, or click the black
+  surround) on a 1080p display and the scale lands at 1:1 — a pixel-exact 1920×1080
+  frame to screen-record.
+-->
+<style>
+  html, body {
+    margin: 0; height: 100%; background: #000; overflow: hidden;
+    color: #6f675a; font: 400 12px/1.7 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: .13em;
+  }
+  /* The stage is laid out at its true pixel size and scaled as one unit, so the
+     iframe's own viewport stays exactly W×H whatever the window is doing. */
+  #stage {
+    position: fixed; left: 50%; top: 50%;
+    transform-origin: 50% 50%;
+    will-change: transform;
+  }
+  #stage iframe { display: block; border: 0; background: #000; }
+
+  #hint {
+    position: fixed; left: 0; right: 0; bottom: 14px;
+    text-align: center; pointer-events: none;
+    opacity: .5; transition: opacity .5s ease;
+  }
+  #hint.out { opacity: 0; }
+  #hint kbd {
+    font: inherit; border: 1px solid #3a3630; border-radius: 4px;
+    padding: 1px 6px; margin: 0 2px; color: #9a9080;
+  }
+  #hint em { font-style: normal; color: #9a9080; }
+</style>
+</head>
+<body>
+
+<div id="stage"><iframe id="exp" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe></div>
+
+<div id="hint">
+  <span id="hint-size"></span> &nbsp;·&nbsp; press <kbd>F</kbd> or click the black surround for fullscreen,
+  then hit <em>Start guided tour</em> and screen-record
+</div>
+
+<script>
+(() => {
+  const P = new URLSearchParams(location.search);
+
+  // ── Stage size: 16:9, HD by default ──
+  const SIZES = { '1080': [1920, 1080], '1080p': [1920, 1080], '720': [1280, 720], '720p': [1280, 720] };
+  const raw = (P.get('size') || '1920x1080').toLowerCase();
+  let [W, H] = SIZES[raw] || (raw.match(/^(\d+)x(\d+)$/) ? [ +RegExp.$1, +RegExp.$2 ] : [1920, 1080]);
+
+  const stage = document.getElementById('stage');
+  const frame = document.getElementById('exp');
+  stage.style.width  = W + 'px';
+  stage.style.height = H + 'px';
+  frame.width  = W;
+  frame.height = H;
+  frame.style.width  = W + 'px';
+  frame.style.height = H + 'px';
+
+  // ── Hand the tour flags through to the experience ──
+  const q = new URLSearchParams({ tour: '1' });
+  for (const k of ['speed', 'autostart', 'goto']) if (P.has(k)) q.set(k, P.get(k));
+  frame.src = 'index.html?' + q;
+
+  // ── Fit: scale down to the window, never up (upscaling would soften the capture) ──
+  const fit = () => {
+    const k = Math.min(1, window.innerWidth / W, window.innerHeight / H);
+    stage.style.transform = `translate(-50%, -50%) scale(${k})`;
+    document.getElementById('hint-size').textContent =
+      `${W}×${H}` + (k < 1 ? ` shown at ${Math.round(k * 100)}%` : ` at 1:1`);
+  };
+  fit();
+  addEventListener('resize', fit);
+
+  // ── Fullscreen on F or on a click outside the frame ──
+  const toggleFs = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen?.();
+  };
+  addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') toggleFs(); });
+  addEventListener('click', e => { if (!stage.contains(e.target)) toggleFs(); });
+
+  // ── Get the chrome out of the shot ──
+  const hint = document.getElementById('hint');
+  setTimeout(() => hint.classList.add('out'), 12000);
+  document.addEventListener('fullscreenchange', () => hint.classList.add('out'));
+})();
+</script>
+</body>
+</html>

@@ -26,5 +26,9 @@ plan.md
 exhibit-load-check.png
 .playwright-mcp/
 
+# Exported walkthrough videos (export_tour.py output — regenerate, don't commit)
+*.mp4
+*.webm
+
 # Copilot instructions (local only, not branch-specific)
 .github/copilot-instructions.md

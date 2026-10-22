@@ -2562,6 +2562,11 @@ const core = {
   hideFocusEscapeHint: _hideFocusEscapeHint,
   // raw input + texture loader + shared HUD element refs (for exhibition reticles)
   keys,
+  // Read-only runtime peeks. Nothing in the app needs these — they exist so an external
+  // driver (js/tour.js, the scripted walkthrough) can steer with the same information a
+  // visitor has on screen, without any module reaching into core's private state.
+  getYaw: () => yaw,
+  getActiveExhibit: () => activeExhibit,
   texLoader: _texLoader,
   elAimReticle: _elAimReticle, elPrompt: _elPrompt, elIprLabel: _elIprLabel, elIprIcon: _elIprIcon,
   elMmWrap: _elMmWrap, elUi: _elUi, jZone: _jZone,

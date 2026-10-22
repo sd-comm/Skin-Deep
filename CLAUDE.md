@@ -29,10 +29,12 @@ Push to `main` → Cloudflare Pages auto-deploys via `.github/workflows/deploy.y
 ```
 public/                          — Cloudflare Pages web root (the deployed site)
   index.html       — markup + CSS; loads local three.min.js then app/main.js (module)
+  tour.html        — recording stage: runs index.html?tour=1 in a 16:9 HD iframe (see below)
   three.min.js     — Three.js r128
   _headers         — Cloudflare cache rules (HTML+JS revalidate; webp cached a day)
   app/             — module graph (was js/; moved to dodge a /js/* zone Cache Rule)
     main.js        — manifest: imports the core + each exhibition module, then core.start()
+    tour.js        — scripted autopilot walkthrough; inert unless ?tour=1 (see below)
     core.js        — shared runtime: scene, player, lights, floaters, dust, input, tutorial,
                      minimap, the animation loop, the exhibition REGISTRY, and the carousel engine
     exhibits/      — one file per exhibition (alim-photographer, masjid-uncles, vinyl-crate,
@@ -105,6 +107,58 @@ Logical sections separated by `// ══ SECTION NAME ══` headers:
 
 The carousel ENGINE (photo orbit, focus slideshow, frame textures) lives in `core.js` as shared
 machinery; the bespoke crate/crt logic lives entirely in their own modules.
+
+### Guided tour (voice-over recording)
+
+`app/tour.js` plays a hands-off ~4:50 walkthrough of the whole exhibition — the intro,
+the welcome card, then a lap of all eight pieces — for screen-recording a narrated
+walkthrough. It is **inert unless the page is loaded with `?tour=1`**, so the live site
+is unaffected; `public/tour.html` is the recording stage, which runs it inside an iframe
+locked to a true 16:9 HD viewport (`?size=1280x720`, default 1920×1080) and scales that
+down to fit the window — never up, so the capture is never softened.
+
+It drives the app exactly as a visitor does, by dispatching **synthetic key events** at
+the document, so the real input path runs (key caps light up, the tutorial advances,
+cooldowns apply). It reaches into nothing: it reads only `core.getYaw()`, `core.player`,
+`core.floaters`, `core.getActiveExhibit()` and the two shared HUD elements. Walking is a
+closed-loop steer (turn toward the target, hold W until inside the stop radius), so it
+lands correctly at any frame rate.
+
+Two rules keep it honest, and both are easy to break:
+
+- **Every dwell runs on the FRAME CLOCK**, not `setTimeout`. The app only advances inside
+  its own rAF, which browsers freeze when the page is hidden — a wall-clock script marches
+  on through the freeze and fires presses into a stopped app.
+- **Back out by RESULT, not by count** (`escapeUntil`). Escape peels one layer per press
+  and a press inside the app's cooldown (`iCD`, 0.15–0.5s) is silently dropped, so a fixed
+  number of Escapes leaves an exhibit open — which then locks movement and strands the walk.
+
+Pacing lives in the `T` table at the top of `tour.js`. `&speed=N` compresses every dwell
+for a quick rehearsal (floored at `MIN_BEAT` so presses stay clear of the cooldowns).
+Adding an exhibit = one line in `ROUTE` plus a routine for its interaction model.
+
+#### Exporting it to video
+
+`python export_tour.py` renders the whole walkthrough to `tour-1080p.mp4` — nothing is
+screen-recorded and nothing needs installing. It serves `public/` itself, drives the
+local Chrome over the DevTools Protocol, captures frames from Chrome's compositor
+(`Page.startScreencast`) and pipes them into ffmpeg. Because frames come from the
+compositor, other windows, the cursor and the browser's own UI can never appear in
+the shot. `--speed 6` gives a quick rehearsal export; `--size`, `--fps`, `--crf` and
+`--quality` are there for tuning.
+
+Three things that were measured, and that it's easy to undo by accident:
+
+- **It must run headed.** Headless Chrome falls back to software WebGL (~11 fps painted).
+  `--headless` exists but is not usable for a final export.
+- **The x264 preset governs the capture rate, not just the file size.** `medium` starves
+  Chrome of CPU and the painted rate falls to ~20 fps; `veryfast` (the default) holds
+  ~34 fps, comfortably above the 30 fps output. Don't "improve" this to a slower preset.
+- **Capture is real-time, not an offline render.** The tour plays live YouTube and
+  SoundCloud embeds, which only run on wall-clock time — so a deterministic frame-stepped
+  render would freeze them. The export takes as long as the tour does (~5 min).
+
+The capture carries no audio (the embeds are muted), which is what a voice-over wants.
 
 ### Key constants
 

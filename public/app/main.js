@@ -16,4 +16,7 @@ import './exhibits/vinyl-crate.js';
 import './exhibits/crt-tv.js';
 import './exhibits/mpc-2000.js';
 
+// Scripted walkthrough — inert unless the page is loaded with ?tour=1 (see tour.js).
+import './tour.js';
+
 start();
