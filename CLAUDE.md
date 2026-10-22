@@ -141,22 +141,38 @@ Adding an exhibit = one line in `ROUTE` plus a routine for its interaction model
 
 `python export_tour.py` renders the whole walkthrough to `tour-1080p.mp4` — nothing is
 screen-recorded and nothing needs installing. It serves `public/` itself, drives the
-local Chrome over the DevTools Protocol, captures frames from Chrome's compositor
-(`Page.startScreencast`) and pipes them into ffmpeg. Because frames come from the
-compositor, other windows, the cursor and the browser's own UI can never appear in
-the shot. `--speed 6` gives a quick rehearsal export; `--size`, `--fps`, `--crf` and
-`--quality` are there for tuning.
+local Chrome over the DevTools Protocol, and pipes frames into ffmpeg. Frames come from
+Chrome's compositor (`Page.startScreencast`), so other windows, the cursor and the
+browser's own UI can never appear in the shot. `--fps 60` for smoother still (~2x the
+export time); `--speed 6` for a quick rehearsal export.
 
-Three things that were measured, and that it's easy to undo by accident:
+**It is frame-stepped, not recorded in real time.** A shim injected before the app loads
+replaces `performance.now` / `Date.now` / `requestAnimationFrame` / `setTimeout` /
+`setInterval` with a virtual clock and holds every CSS transition/animation paused; the
+exporter advances that clock one frame at a time and takes the frame Chrome paints after
+each step. So a render hitch only makes the export slower — it never reaches the video.
+Real-time capture was tried first and measured badly: on a plain camera pan 57% of its
+frames were duplicates (effectively ~13 fps with judder), versus none stepped.
 
-- **It must run headed.** Headless Chrome falls back to software WebGL (~11 fps painted).
-  `--headless` exists but is not usable for a final export.
-- **The x264 preset governs the capture rate, not just the file size.** `medium` starves
-  Chrome of CPU and the painted rate falls to ~20 fps; `veryfast` (the default) holds
-  ~34 fps, comfortably above the 30 fps output. Don't "improve" this to a slower preset.
-- **Capture is real-time, not an offline render.** The tour plays live YouTube and
-  SoundCloud embeds, which only run on wall-clock time — so a deterministic frame-stepped
-  render would freeze them. The export takes as long as the tour does (~5 min).
+Constraints, all measured — easy to undo by accident:
+
+- **YouTube/SoundCloud embeds can't be stepped** (they're other origins on wall-clock time).
+  `tour.js` raises `window.__tourLive` while one plays, and for those beats the exporter
+  lets the page clock run in real time and samples frames by paint timestamp. A new
+  exhibit with an embed must call `liveMedia(true/false)` around it, or its clip will
+  play at the wrong speed in the export.
+- **Each step must end in a guaranteed fresh paint.** After stepping, the shim waits two
+  real animation frames, then flips one near-black pixel in the corner so Chrome always
+  paints a new frame; the exporter waits for that frame however long it takes. A short
+  timeout here reused stale frames whenever the GPU was busy uploading a piece's
+  textures — that was most of the residual stutter.
+- **The app must not busy-wait on `performance.now()`** — under the frozen clock that loop
+  never ends and the export hangs. Wait on rAF or a timer instead.
+- **It runs headless, and should stay that way.** Headless Chrome still renders WebGL on
+  the real GPU (Iris Xe via ANGLE/D3D11, 60 fps measured). A visible window is a liability:
+  minimise it and Chrome stops painting, freezing stretches of the export. (`--headed` exists
+  for debugging.) The viewport is pinned with `setDeviceMetricsOverride`, so the display's
+  own resolution and scaling never matter.
 
 The capture carries no audio (the embeds are muted), which is what a voice-over wants.
 

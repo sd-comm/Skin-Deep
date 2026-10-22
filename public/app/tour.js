@@ -195,6 +195,13 @@ async function aimAtSomething(tries = 6) {
   return promptUp();
 }
 
+// The video exporter (export_tour.py) freezes this page's clock and steps it one frame
+// per captured frame, which is what makes the export perfectly smooth. A YouTube or
+// SoundCloud embed can't be stepped — it plays on wall-clock time in its own process —
+// so while one is on screen the tour raises this flag and the exporter switches to
+// real-time capture, keeping the clip at its true speed. Harmless in a normal run.
+const liveMedia = on => { window.__tourLive = on; };
+
 // ══ EXHIBIT ROUTINES ══
 // One per interaction model. Each assumes the player is already standing at the piece
 // and leaves the exhibit fully closed.
@@ -247,9 +254,11 @@ async function doCrate() {
   await tap('ArrowDown'); await sleep(T.crateBrowse);
   await tap('ArrowDown'); await sleep(T.crateBrowse);
   if (await aimAtSomething()) {
-    await tap('Space');                 // lift the record into focus
+    await tap('Space');                 // lift the record into focus — its SoundCloud player comes up
+    liveMedia(true);
     await sleep(T.crateHold);
     await tap('Escape');
+    liveMedia(false);
     await sleep(T.backOut);
   }
   await closePiece();
@@ -259,10 +268,14 @@ async function doCrate() {
 async function doCrt() {
   await openPiece();
   await tap('Space');                   // watch
+  liveMedia(true);
   await sleep(T.crtWatch);
-  await tap('ArrowRight');              // change channel
+  // Turn the dial LEFT, onto CH 09. CH 02 (one step right) renders YouTube's "This video
+  // is unavailable" inside the player, even though YouTube reports it as embeddable.
+  await tap('ArrowLeft');               // change channel
   await sleep(T.crtWatch2);
   await tap('Escape');                  // close the modal
+  liveMedia(false);
   await sleep(T.backOut);
   await closePiece();
 }
@@ -277,8 +290,10 @@ async function doMpc() {
   await tap('ArrowDown');  await sleep(T.mpcStep);
   await tap('ArrowLeft');  await sleep(T.mpcStep);
   await tap('Space');                   // trigger the pad
+  liveMedia(true);
   await sleep(T.mpcClip);
   await tap('Escape');                  // close the clip
+  liveMedia(false);
   await sleep(T.backOut);
   await tap('Escape');                  // release focus
   await sleep(T.backOut);

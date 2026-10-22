@@ -2,31 +2,39 @@
 """
 Export the scripted walkthrough (public/app/tour.js) to a 1080p video file.
 
-    python export_tour.py                       ->  tour-1080p.mp4   (~4:50)
-    python export_tour.py --speed 6 --out test.mp4   quick rehearsal export
-    python export_tour.py --size 1280x720 --fps 60
-    python export_tour.py --headed                   watch it run
+    python export_tour.py                            ->  tour-1080p.mp4   (~5 min of video)
+    python export_tour.py --fps 60                       smoother still; takes ~2x as long
+    python export_tour.py --speed 6 --out test.mp4       quick rehearsal export
 
-Dev-only tooling, like optimize_textures.py — it lives outside public/ and is
-never deployed.
+Dev-only tooling, like optimize_textures.py — it lives outside public/ and is never
+deployed. No installs: it serves public/ itself, drives the Chrome already on this
+machine over the DevTools Protocol, and pipes frames into ffmpeg. Chrome runs headless —
+no window — so the machine is free to use while it works.
 
-No installs: it serves public/ itself, drives the Chrome already on this machine
-over the DevTools Protocol, and pipes the captured frames into ffmpeg. Nothing is
-screen-recorded — frames come from Chrome's compositor, so other windows, the
-cursor and the browser's own UI can never appear in the shot, and the machine is
-free to be used while it renders.
+HOW IT STAYS SMOOTH
+The page's clock is frozen. A small shim, injected before the app loads, replaces
+performance.now / Date.now / requestAnimationFrame / setTimeout / setInterval with a
+virtual clock, and holds every CSS transition and animation paused. The exporter then
+advances that clock by exactly one frame, waits for Chrome to paint the result, takes
+that frame, and repeats. However long a frame takes to render or capture — a model
+build, a texture upload, the encoder busy — it never shows in the video: the export
+just runs a little slower. (Recording in real time captured every one of those hitches;
+that was the stutter.)
 
-Why a real browser and not a headless offline render: the walkthrough plays actual
-YouTube and SoundCloud embeds, which only run on wall-clock time in a real page.
-So capture is real-time, at the length the tour actually takes.
+The one thing that can't be stepped is a YouTube or SoundCloud embed: it plays on
+wall-clock time in its own process. The tour raises window.__tourLive while one is on
+screen, and for those beats the exporter lets the page's clock run in real time and
+samples frames by their paint timestamps instead, so the clip plays at its true speed.
 """
 
 import argparse
 import base64
+import collections
 import functools
 import http.server
 import json
 import os
+import re
 import shutil
 import socket
 import socketserver
@@ -64,10 +72,126 @@ CHROME_CANDIDATES = [
     "/usr/bin/chromium",
 ]
 
+APP_HZ = 60      # the app always runs at a virtual 60 fps, whatever the output rate
+
+
+# ── virtual clock (injected into the page before any of its scripts run) ─────
+# Everything the app and the tour time themselves by is routed through `vt`, which
+# only moves when __vt.step(ms) is called. CSS transitions/animations run on the
+# compositor's own clock, so they're caught the moment they're created, paused, and
+# advanced by hand each step — otherwise a fade would finish in a blink of video time.
+# Top frame only: the YouTube/SoundCloud embeds are other origins and keep real time.
+VIRTUAL_CLOCK_JS = r"""
+(() => {
+  if (window.top !== window || window.__vt) return;
+  const realNow = performance.now.bind(performance);
+  const realDateNow = Date.now;
+  const realRAF = window.requestAnimationFrame.bind(window);
+  const realCAF = window.cancelAnimationFrame.bind(window);
+
+  let vt = realNow();
+  const dateOffset = realDateNow() - vt;
+  performance.now = () => vt;
+  Date.now = () => Math.floor(dateOffset + vt);
+
+  let rafSeq = 0, rafQ = new Map();
+  window.requestAnimationFrame = cb => { rafQ.set(++rafSeq, cb); return rafSeq; };
+  window.cancelAnimationFrame = id => { rafQ.delete(id); };
+
+  let tSeq = 0;
+  const timers = new Map();
+  const addTimer = (fn, ms, args, every) => {
+    timers.set(++tSeq, { at: vt + Math.max(0, +ms || 0), fn, args, every });
+    return tSeq;
+  };
+  window.setTimeout  = (fn, ms, ...args) => addTimer(fn, ms, args, 0);
+  window.setInterval = (fn, ms, ...args) => addTimer(fn, ms, args, Math.max(1, +ms || 0));
+  window.clearTimeout = window.clearInterval = id => { timers.delete(id); };
+
+  const run = (fn, args) => {
+    try { typeof fn === 'function' ? fn(...args) : (0, eval)(String(fn)); }
+    catch (e) { console.error(e); }
+  };
+
+  const held = new Set();
+  const step = ms => {
+    const target = vt + ms;
+    // Timers due inside this frame, in time order (an interval can fire more than once).
+    for (;;) {
+      let id = 0, t = null;
+      for (const [k, v] of timers) if (v.at <= target && (!t || v.at < t.at)) { id = k; t = v; }
+      if (!t) break;
+      if (t.at > vt) vt = t.at;
+      if (t.every) t.at += t.every; else timers.delete(id);
+      run(t.fn, t.args || []);
+    }
+    vt = target;
+    // Advance the CSS/Web animations already held by exactly this frame.
+    for (const a of held) {
+      if (a.playState === 'idle' || !a.effect) { held.delete(a); continue; }
+      const end = a.effect.getComputedTiming().endTime;
+      const ct = (a.currentTime || 0) + ms;
+      if (Number.isFinite(end) && ct >= end) { held.delete(a); try { a.finish(); } catch (e) {} }
+      else a.currentTime = ct;
+    }
+    // The frame itself.
+    const q = rafQ; rafQ = new Map();
+    for (const cb of q.values()) run(cb, [vt]);
+    // Flush style so transitions this frame started exist now, then hold them at t=0.
+    getComputedStyle(document.documentElement).opacity;
+    for (const a of document.getAnimations()) {
+      if (held.has(a)) continue;
+      held.add(a);
+      a.pause();
+      if (a.currentTime == null) a.currentTime = 0;
+    }
+    return realDateNow();
+  };
+
+  // Real-time mode, for while a media embed is playing: the page drives its own clock
+  // from the real rAF, so it stays in sync with the clip.
+  let liveId = 0, liveLast = 0;
+  const live = on => {
+    if (on && !liveId) {
+      liveLast = realNow();
+      const tick = () => {
+        liveId = realRAF(tick);
+        const n = realNow();
+        step(Math.min(50, n - liveLast));
+        liveLast = n;
+      };
+      liveId = realRAF(tick);
+    } else if (!on && liveId) {
+      realCAF(liveId);
+      liveId = 0;
+    }
+  };
+
+  // Resolves with a time after which any frame Chrome paints contains every step so far:
+  // two real animation frames, so a full main-frame cycle has committed since the last step.
+  // It then flips one near-black pixel in the corner — invisible, but it guarantees Chrome
+  // paints a NEW frame after that time even if nothing else on screen moved, so the
+  // exporter can wait for it without a timeout racing a busy GPU (texture uploads while a
+  // piece is built can delay a paint by over a second).
+  let beat = null, beatOn = false;
+  const settle = () => new Promise(res => realRAF(() => realRAF(() => {
+    const t = realDateNow();
+    if (!beat && document.body) {
+      beat = document.createElement('div');
+      beat.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;' +
+                           'pointer-events:none;z-index:2147483647;background:#000';
+      document.body.appendChild(beat);
+    }
+    if (beat) beat.style.background = (beatOn = !beatOn) ? '#010101' : '#000';
+    res(t);
+  })));
+
+  window.__vt = { step, live, settle };
+})();
+"""
+
 
 # ── static server ────────────────────────────────────────────────────────────
-# Serving public/ ourselves means one command does the whole job, and it also
-# keeps the export on 127.0.0.1 where the page is same-origin with its assets.
 
 def free_port():
     with socket.socket() as s:
@@ -94,15 +218,16 @@ def serve(directory, port):
 # screencast frames keep flowing even while we're waiting on something else.
 
 FRAME_PREFIX = '{"method":"Page.screencastFrame"'
+RE_TS = re.compile(r'"timestamp":([0-9.eE+-]+)')
+RE_SID = re.compile(r'"sessionId":(\d+)')
 
 
 class CDP:
     def __init__(self, url, on_event=None, on_frame=None):
-        # Screencast frames are ~0.5 MB of base64 apiece, well over the library's
-        # 1 MB default ceiling once a frame is busy — so no limit here.
+        # Screencast frames are ~0.5 MB of base64 apiece — no message size limit.
         self.ws = ws_connect(url, max_size=None, open_timeout=20)
         self.on_event = on_event or (lambda m: None)
-        self.on_frame = on_frame or (lambda data, sid: None)
+        self.on_frame = on_frame or (lambda data, sid, ts: None)
         self._next = 0
         self._replies = {}
 
@@ -117,13 +242,14 @@ class CDP:
             raw = self.ws.recv(timeout=timeout)
         except TimeoutError:
             return False
-        # Screencast frames are ~0.5 MB of base64 each, and json.loads on that —
-        # dozens of times a second — costs more than the capture itself. Everything
-        # we need is two fields, so lift them out of the raw text and skip the parse.
+        # json.loads on half a megabyte of base64, dozens of times a second, costs more
+        # than the capture itself. Everything needed is three fields, and base64 can't
+        # contain a quote, so they're lifted straight out of the raw text.
         if raw.startswith(FRAME_PREFIX):
             i = raw.index('"data":"') + 8
             self.on_frame(raw[i:raw.index('"', i)],
-                          int(raw[raw.index('"sessionId":') + 12:].split("}")[0].rstrip(",")))
+                          int(RE_SID.search(raw).group(1)),
+                          float(RE_TS.search(raw).group(1)))
             return True
         msg = json.loads(raw)
         if "id" in msg:
@@ -132,7 +258,7 @@ class CDP:
             self.on_event(msg)
         return True
 
-    def call(self, method, params=None, timeout=30):
+    def call(self, method, params=None, timeout=60):
         mid = self.send(method, params)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -144,12 +270,13 @@ class CDP:
             self.pump(0.25)
         raise TimeoutError(f"{method} timed out")
 
-    def eval(self, expr, timeout=30):
+    def eval(self, expr, timeout=60):
         r = self.call("Runtime.evaluate",
                       {"expression": expr, "returnByValue": True, "awaitPromise": True},
                       timeout=timeout)
         if r.get("exceptionDetails"):
-            raise RuntimeError(r["exceptionDetails"].get("text", "evaluate failed"))
+            d = r["exceptionDetails"]
+            raise RuntimeError(d.get("exception", {}).get("description") or d.get("text", "evaluate failed"))
         return r.get("result", {}).get("value")
 
     def close(self):
@@ -165,68 +292,29 @@ def http_json(port, path):
         return json.loads(r.read())
 
 
-# ── constant-rate writer ─────────────────────────────────────────────────────
-# Chrome emits a screencast frame only when the page actually paints, at whatever
-# rate it manages. ffmpeg wants an even cadence. So the newest frame is held, and
-# a metronome writes whatever is current on every tick: a repaint-starved moment
-# repeats a frame instead of stretching time, and a burst is dropped instead of
-# compressing it. The result is exact CFR and a video the same length as the run.
-
-class FrameWriter(threading.Thread):
-    def __init__(self, pipe, fps):
-        super().__init__(daemon=True)
-        self.pipe, self.interval = pipe, 1.0 / fps
-        self.latest = None
-        self.lock = threading.Lock()
-        self.running = True
-        self.written = 0
-
-    def set(self, jpeg):
-        with self.lock:
-            self.latest = jpeg
-
-    def run(self):
-        while self.latest is None and self.running:
-            time.sleep(0.01)
-        next_tick = time.monotonic()
-        while self.running:
-            with self.lock:
-                frame = self.latest
-            try:
-                self.pipe.write(frame)
-                self.written += 1
-            except (BrokenPipeError, OSError):
-                return
-            next_tick += self.interval
-            time.sleep(max(0, next_tick - time.monotonic()))
-
-    def stop(self):
-        self.running = False
-        self.join(timeout=5)
-
-
 # ── export ───────────────────────────────────────────────────────────────────
 
 def main():
     ap = argparse.ArgumentParser(description="Export the guided tour to a 1080p video.")
     ap.add_argument("--out", default="tour-1080p.mp4", help="output file (default: tour-1080p.mp4)")
     ap.add_argument("--size", default="1920x1080", help="frame size, 16:9 (default: 1920x1080)")
-    ap.add_argument("--fps", type=int, default=30, help="output frame rate (default: 30)")
+    ap.add_argument("--fps", type=int, default=30, choices=(24, 25, 30, 60),
+                    help="output frame rate (default: 30)")
     ap.add_argument("--speed", type=float, default=1.0, help="tour pacing; >1 shortens it (default: 1)")
     ap.add_argument("--crf", type=int, default=16, help="x264 quality, lower is better (default: 16)")
-    ap.add_argument("--preset", default="veryfast",
-                    help="x264 speed/size trade-off; a slow preset starves Chrome of CPU and "
-                         "costs captured frames (default: veryfast)")
-    ap.add_argument("--quality", type=int, default=85,
-                    help="capture JPEG quality; lower captures faster (default: 85)")
-    ap.add_argument("--headless", action="store_true",
-                    help="hide the browser window (WARNING: software WebGL, ~11 fps — not for a final export)")
+    ap.add_argument("--quality", type=int, default=90, help="capture JPEG quality (default: 90)")
+    ap.add_argument("--headed", action="store_true",
+                    help="show the Chrome window while it works (debugging only — don't minimise it)")
     ap.add_argument("--chrome", help="path to chrome.exe, if it isn't found automatically")
-    ap.add_argument("--max-minutes", type=float, default=20, help="safety cut-off (default: 20)")
+    ap.add_argument("--max-minutes", type=float, default=60, help="safety cut-off, wall clock (default: 60)")
     args = ap.parse_args()
 
     width, height = (int(v) for v in args.size.lower().split("x"))
     out_path = Path(args.out).resolve()
+    fps = args.fps
+    frame_ms = 1000.0 / fps
+    substeps = max(1, round(APP_HZ / fps))       # app frames per video frame
+    sub_ms = frame_ms / substeps
 
     chrome = args.chrome or next((p for p in CHROME_CANDIDATES if Path(p).exists()), None)
     if not chrome:
@@ -241,62 +329,107 @@ def main():
     url = f"http://127.0.0.1:{site_port}/index.html?tour=1&speed={args.speed:g}"
 
     profile = tempfile.mkdtemp(prefix="tour-profile-")
-    flags = [
+    # Headless by default. It still renders WebGL on the real GPU (measured: Intel Iris
+    # Xe via ANGLE/Direct3D 11, 60 fps), and with no window there is nothing to minimise:
+    # a minimised window stops painting, which froze whole stretches of an export.
+    browser = subprocess.Popen([
         chrome,
+        *([] if args.headed else ["--headless=new"]),
         f"--remote-debugging-port={dev_port}",
         f"--user-data-dir={profile}",
         f"--window-size={width},{height}",
         "--window-position=0,0",
-        # The tour runs on the page's own frame clock, so anything that throttles
-        # rAF stretches the capture. These keep it running at full rate even if the
-        # window ends up behind something.
         "--disable-background-timer-throttling",
         "--disable-backgrounding-occluded-windows",
         "--disable-renderer-backgrounding",
-        # The walkthrough opens video and audio embeds without a human click.
         "--autoplay-policy=no-user-gesture-required",
-        "--mute-audio",                      # capture is silent anyway; don't startle anyone
+        "--mute-audio",
         "--force-device-scale-factor=1",
         "--hide-scrollbars",
         "--no-first-run", "--no-default-browser-check",
         "--disable-features=Translate,MediaRouter",
         "about:blank",
-    ]
-    if args.headless:
-        flags.insert(1, "--headless=new")
+    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     print(f"- serving  {WEB_ROOT}  on :{site_port}")
-    print(f"- chrome   {Path(chrome).name} ({'headless' if args.headless else 'headed, GPU'}) at {width}x{height}")
-    browser = subprocess.Popen(flags, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print(f"- chrome   {Path(chrome).name} ({'headed' if args.headed else 'headless'}), "
+          f"{width}x{height} @ {fps} fps (app stepped at {APP_HZ} Hz)")
 
     ffmpeg = None
-    writer = None
     cdp = None
-    state = {"finished": False, "frames": 0, "last_log": ""}
+    shot = {"ts": 0.0, "b64": None}             # newest painted frame
+    recent = collections.deque(maxlen=180)      # (ts, b64) — sampled in live mode
+    state = {"finished": False, "written": 0, "stale": 0, "stale_at": [], "live_s": 0.0, "live": False,
+             "live_spans": []}
 
-    def on_frame(data_b64, session_id):
+    def on_frame(b64, session_id, ts):
         cdp.send("Page.screencastFrameAck", {"sessionId": session_id})
-        writer.set(base64.b64decode(data_b64))
-        state["frames"] += 1
+        shot["ts"], shot["b64"] = ts, b64
+        if state["live"]:
+            recent.append((ts, b64))
 
     def on_event(msg):
-        method = msg.get("method")
-        if method == "Runtime.consoleAPICalled":
+        if msg.get("method") == "Runtime.consoleAPICalled":
             parts = [a.get("value") for a in msg["params"].get("args", []) if a.get("value") is not None]
             line = " ".join(str(p) for p in parts)
             if line.startswith("[tour"):
-                state["last_log"] = line
-                print(f"  {line}")
+                print(f"  {line}", flush=True)
                 if "finished" in line:
                     state["finished"] = True
 
+    def write(b64):
+        ffmpeg.stdin.write(base64.b64decode(b64))
+        state["written"] += 1
+
+    def step(n=1):
+        """Advance the page n video frames; returns (real ms after which a paint is fresh, live flag)."""
+        return cdp.eval(
+            f"(async()=>{{for(let i=0;i<{n * substeps};i++)__vt.step({sub_ms});"
+            f"return [await __vt.settle(), !!window.__tourLive];}})()")
+
+    def take_after(t_ms):
+        """The first frame Chrome painted after real time t_ms. One is always coming (see
+        settle() in the shim), so wait for it — only a stalled Chrome hits the timeout."""
+        deadline = time.monotonic() + 10
+        while shot["ts"] * 1000 <= t_ms and time.monotonic() < deadline:
+            cdp.pump(0.02)
+        if shot["ts"] * 1000 <= t_ms:
+            state["stale"] += 1
+            state["stale_at"].append(state["written"] / fps)
+        write(shot["b64"])
+
+    def run_live():
+        """Real-time capture while a media embed plays; returns when the tour lowers the flag."""
+        cdp.eval("__vt.live(true)")
+        recent.clear()
+        state["live"] = True
+        first = state["written"]
+        t0, n = time.time(), 0
+        while True:
+            slot = t0 + n / fps
+            # Frames reach us a few tens of ms after they're painted; wait that long
+            # before choosing, then take the newest one painted at or before the slot.
+            while time.time() < slot + 0.08:
+                cdp.pump(0.01)
+            pick = shot["b64"]
+            for ts, b64 in reversed(recent):
+                if ts <= slot:
+                    pick = b64
+                    break
+            write(pick)
+            n += 1
+            if not cdp.eval("!!window.__tourLive"):
+                break
+        cdp.eval("__vt.live(false)")
+        state["live"] = False
+        state["live_s"] += n / fps
+        state["live_spans"].append((first / fps, state["written"] / fps))
+
     try:
-        # Chrome needs a moment before its DevTools endpoint answers.
         page_ws = None
         for _ in range(100):
             try:
-                targets = http_json(dev_port, "/json/list")
-                page = next((t for t in targets if t["type"] == "page"), None)
+                page = next((t for t in http_json(dev_port, "/json/list") if t["type"] == "page"), None)
                 if page:
                     page_ws = page["webSocketDebuggerUrl"]
                     break
@@ -309,65 +442,87 @@ def main():
         cdp = CDP(page_ws, on_event, on_frame)
         cdp.call("Page.enable")
         cdp.call("Runtime.enable")
-        # Pin the viewport to the exact frame size, independent of the window. The
-        # app lays its whole HUD out against window.innerWidth/innerHeight, so this
-        # is what makes the capture a true 16:9 frame rather than a cropped one.
+        # Headless Chrome announces itself as "HeadlessChrome", which YouTube treats as a
+        # bot and won't play for. Present the ordinary Chrome identity instead.
+        ua = cdp.call("Browser.getVersion")["userAgent"]
+        if "HeadlessChrome" in ua:
+            cdp.call("Network.setUserAgentOverride", {"userAgent": ua.replace("HeadlessChrome", "Chrome")})
+        cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": VIRTUAL_CLOCK_JS})
+        # Pin the viewport to the exact frame size, independent of the window and of
+        # the display's own scaling. The app lays its HUD out against innerWidth/
+        # innerHeight, so this is what makes it a true 16:9 frame, not a cropped one.
         cdp.call("Emulation.setDeviceMetricsOverride",
                  {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
-
         cdp.call("Page.navigate", {"url": url})
+
+        # Boot. Nothing moves unless stepped now, so step through the splash until the
+        # tour's start button is up (modules still load in real time meanwhile).
         print("- loading the experience...")
-        deadline = time.monotonic() + 60
+        deadline = time.monotonic() + 90
+        btn = None
         while time.monotonic() < deadline:
-            btn = cdp.eval(
-                "(()=>{const b=document.querySelector('#tour-start button');"
-                "if(!b)return null;const r=b.getBoundingClientRect();"
-                "return [r.left+r.width/2, r.top+r.height/2];})()")
+            try:
+                btn = cdp.eval(
+                    "(()=>{if(!window.__vt)return null;__vt.step(16.667);"
+                    "const b=document.querySelector('#tour-start button');if(!b)return null;"
+                    "const r=b.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2];})()")
+            except RuntimeError:
+                btn = None                                # page mid-load; try again
             if btn:
                 break
-            cdp.pump(0.2)
-        else:
+            time.sleep(0.01)
+        if not btn:
             raise RuntimeError("The tour's start button never appeared — is ?tour=1 wired up?")
-
-        ffmpeg_cmd = [
-            "ffmpeg", "-y", "-loglevel", "error",
-            "-f", "image2pipe", "-framerate", str(args.fps), "-i", "-",
-            "-c:v", "libx264", "-preset", args.preset, "-crf", str(args.crf),
-            "-pix_fmt", "yuv420p", "-movflags", "+faststart",
-            str(out_path),
-        ]
-        ffmpeg = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE)
-        writer = FrameWriter(ffmpeg.stdin, args.fps)
-        writer.start()
+        for _ in range(60):                               # a second of settled splash
+            step()
 
         cdp.call("Page.startScreencast", {
             "format": "jpeg", "quality": args.quality,
             "maxWidth": width, "maxHeight": height, "everyNthFrame": 1,
         })
-
-        # A DevTools input event carries real user activation, so this click starts
-        # the tour AND unlocks the media embeds exactly as a human click would.
+        # A DevTools input event carries real user activation, like a human click.
         x, y = btn
         for kind in ("mousePressed", "mouseReleased"):
             cdp.call("Input.dispatchMouseEvent",
                      {"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1})
-        print(f"· recording → {out_path.name}   (Ctrl-C to stop early and keep what's done)\n")
+        # Step through the start card's fade before recording — it's tooling, not the
+        # experience, so the video opens on the room itself.
+        step(round(0.75 * fps))
 
-        t0 = time.monotonic()
-        cutoff = t0 + args.max_minutes * 60
-        while not state["finished"] and time.monotonic() < cutoff:
+        ffmpeg = subprocess.Popen([
+            "ffmpeg", "-y", "-loglevel", "error",
+            "-f", "image2pipe", "-framerate", str(fps), "-c:v", "mjpeg", "-i", "-",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", str(args.crf),
+            "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+            str(out_path),
+        ], stdin=subprocess.PIPE)
+        print(f"- recording -> {out_path.name}   (Ctrl-C stops early and keeps what's done)\n")
+
+        t_start = time.monotonic()
+        cutoff = t_start + args.max_minutes * 60
+        tail = None
+        while time.monotonic() < cutoff:
             if browser.poll() is not None:
                 raise RuntimeError("Chrome exited mid-export.")
-            cdp.pump(0.5)
-        if not state["finished"]:
-            print("\n! hit the safety cut-off before the tour finished — keeping what was captured.")
+            t_frame = time.monotonic()
+            done_ms, live = step()
+            take_after(done_ms)
+            if live:
+                run_live()
+            if state["finished"]:
+                tail = fps if tail is None else tail - 1    # a final second on the room
+                if tail <= 0:
+                    break
+            # Never outrun real time: page assets still load on the wall clock, and
+            # running ahead would have pieces open before their textures arrive.
+            time.sleep(max(0.0, t_frame + 1.0 / fps - time.monotonic()))
         else:
-            time.sleep(1.0)        # let the last beat land in the file
-        elapsed = time.monotonic() - t0
+            print("\n! hit the safety cut-off before the tour finished — keeping what was captured.")
+        wall = time.monotonic() - t_start
 
     except KeyboardInterrupt:
-        print("\n· stopped early — finishing the file…")
-        elapsed = 0
+        print("\n- stopped early - finishing the file...")
+        wall = None
     finally:
         if cdp:
             try:
@@ -375,14 +530,12 @@ def main():
             except Exception:
                 pass
             cdp.close()
-        if writer:
-            writer.stop()
         if ffmpeg:
             try:
                 ffmpeg.stdin.close()
             except Exception:
                 pass
-            ffmpeg.wait(timeout=120)
+            ffmpeg.wait(timeout=300)
         browser.terminate()
         try:
             browser.wait(timeout=10)
@@ -391,14 +544,21 @@ def main():
         httpd.shutdown()
         shutil.rmtree(profile, ignore_errors=True)
 
-    if out_path.exists():
-        mb = out_path.stat().st_size / 1e6
-        secs = (writer.written / args.fps) if writer else 0
-        print(f"\n✓ {out_path}")
-        print(f"  {width}x{height} | {args.fps} fps | {int(secs // 60)}m {int(secs % 60)}s | {mb:.1f} MB")
-        print(f"  captured {state['frames']} painted frames into {writer.written if writer else 0} video frames")
-    else:
+    if not out_path.exists():
         sys.exit("ffmpeg produced no file.")
+    secs = state["written"] / fps
+    print(f"\nDONE  {out_path}")
+    print(f"  {width}x{height} | {fps} fps | {int(secs // 60)}m {int(secs % 60):02d}s "
+          f"| {out_path.stat().st_size / 1e6:.1f} MB")
+    note = f"  {state['written']} frames, {state['live_s']:.0f}s of it real-time (media embeds)"
+    if wall:
+        note += f"; took {int(wall // 60)}m {int(wall % 60):02d}s"
+    print(note)
+    if state["live_spans"]:
+        print("  real-time spans: " + ", ".join(f"{a:.1f}-{b:.1f}s" for a, b in state["live_spans"]))
+    if state["stale"]:
+        at = ", ".join(f"{t:.1f}s" for t in state["stale_at"][:20])
+        print(f"  {state['stale']} frames reused the previous paint (Chrome stalled >10s) at: {at}")
 
 
 if __name__ == "__main__":
