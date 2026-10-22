@@ -1198,6 +1198,16 @@ const EXHIBIT_FOCUS_DUR  = 0.62;
 const EXHIBIT_FOCUS_SWITCH_DUR = 0.48;
 const EXHIBIT_FOCUS_CAM_DIST = isMobile ? 1.18 : 1.32; // distance from camera — fills the viewport
 const EXHIBIT_FOCUS_FILL = 0.94;
+// Bottom band a focused view must stay clear of: the #focus-escape-hint pill sits 28px
+// off the bottom and is ~36px tall (index.html), plus breathing room. Reserved top AND
+// bottom so the piece stays centred on the reticle — fitting into 94% of the height
+// alone put every focused panel under the pill (and, at 16:9, against the frame edge).
+const EXHIBIT_FOCUS_HUD_PX = 74;
+let _focusVFill = EXHIBIT_FOCUS_FILL;   // vertical fill after the HUD reserve; set on resize
+function _updateFocusVFill() {
+  _focusVFill = Math.min(EXHIBIT_FOCUS_FILL, 1 - (EXHIBIT_FOCUS_HUD_PX * 2) / window.innerHeight);
+}
+_updateFocusVFill();
 const EXHIBIT_TRIGGER_R  = 2.8;
 const EXHIBIT_TRIGGER_R2 = EXHIBIT_TRIGGER_R * EXHIBIT_TRIGGER_R;
 const EXHIBIT_LEAVE_R    = 6;  // auto-close only — must walk further out than interact radius
@@ -1797,9 +1807,15 @@ function _exhibitFocusScale(panelW, panelH) {
   const visibleW = visibleH * camera.aspect;
   return Math.min(
     (visibleW * EXHIBIT_FOCUS_FILL) / panelW,
-    (visibleH * EXHIBIT_FOCUS_FILL) / panelH
+    (visibleH * _focusVFill) / panelH
   );
 }
+
+// Carousel panels carry a gold frame plane FRAME_BORDER beyond the photo on every side
+// (a child of the image mesh, so it scales with it — see _openExhibit). Fit the FRAMED
+// size: fitting the bare photo let the frame overhang the fill margin by ~9% and clip
+// at the viewport edge.
+const _framed = (d) => d + FRAME_BORDER * 2;
 
 function _computeExhibitFocusTarget(outPos, outQuat, panelW, panelH) {
   camera.getWorldDirection(_camLookDir);
@@ -1831,7 +1847,7 @@ function _captureExhibitFocusFrom(mesh) {
 
 function _refreshExhibitFocusTarget(mesh) {
   const geo = mesh.geometry.parameters;
-  _focusToScale = _computeExhibitFocusTarget(_focusToPos, _focusToQuat, geo.width, geo.height);
+  _focusToScale = _computeExhibitFocusTarget(_focusToPos, _focusToQuat, _framed(geo.width), _framed(geo.height));
 }
 
 function _applyExhibitPanelTransform(p, i, orbitAngle) {
@@ -1861,10 +1877,10 @@ function _exhibitFocusStep(dir) {
   const toMesh = exhibitPlanes[toIdx].mesh;
   _syncCamera();
   const fromGeo = fromMesh.geometry.parameters;
-  _computeExhibitFocusTarget(_slideCenterPos, _slideCenterQuat, fromGeo.width, fromGeo.height);
+  _computeExhibitFocusTarget(_slideCenterPos, _slideCenterQuat, _framed(fromGeo.width), _framed(fromGeo.height));
   _slideFromScale = fromMesh.scale.x;
   const toGeo = toMesh.geometry.parameters;
-  _slideToScale = _exhibitFocusScale(toGeo.width, toGeo.height);
+  _slideToScale = _exhibitFocusScale(_framed(toGeo.width), _framed(toGeo.height));
   _slideToQuat.copy(_slideCenterQuat);
   _rgt.setFromMatrixColumn(camera.matrixWorld, 0);
   _slideOff.copy(_rgt).multiplyScalar(2.6 * dir);
@@ -3371,6 +3387,7 @@ function animate() {
 window.addEventListener('resize', () => {
   camera.aspect=window.innerWidth/window.innerHeight;
   camera.updateProjectionMatrix();
+  _updateFocusVFill();
   _applyDPR(true); // force: viewport genuinely changed, and keep the resize-skip cache in sync
 });
 
