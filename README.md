@@ -49,7 +49,7 @@ Everything that ships lives under `public/`; the browser loads the modules direc
 
 1. Open a terminal in this folder and run:
    ```
-   python -m http.server 8080 --directory public
+   python serve.py
    ```
 2. Open `http://localhost:8080/` in a browser.
 3. Press `Ctrl+C` to stop.

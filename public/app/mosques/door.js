@@ -96,7 +96,7 @@ function makeVisit(m, site) {
       if (keys.ArrowLeft) tyaw += 2.2 * dt; if (keys.ArrowRight) tyaw -= 2.2 * dt; if (keys.ArrowUp) tpitch = Math.min(HIGH, tpitch + 1.2 * dt); if (keys.ArrowDown) tpitch = Math.max(LOW, tpitch - 1.2 * dt);
       const e = 1 - Math.exp(-dt * 12); yaw += (tyaw - yaw) * e; pitch += (tpitch - pitch) * e;
       let f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0); const j = core.joystick; if (j.active) { f -= j.dy / 60; s += j.dx / 60; }
-      const l = Math.hypot(f, s), sp = (keys.ShiftLeft || keys.ShiftRight ? 9.0 : 4.2) / Math.max(1, l), sn = Math.sin(yaw), cs = Math.cos(yaw), a = 1 - Math.exp(-dt * 9); if (l > 0.1) hush();
+      const l = Math.hypot(f, s), sp = (keys.ShiftLeft || keys.ShiftRight ? 9.0 : 5.5) / Math.max(1, l), sn = Math.sin(yaw), cs = Math.cos(yaw), a = 1 - Math.exp(-dt * 9); if (l > 0.1) hush();
       vx += ((sn * f - cs * s) * sp - vx) * a; vz += ((cs * f + sn * s) * sp - vz) * a;
       const ox = p.x, oz = p.z; if (vx * vx + vz * vz > 1e-4) m.walk(p, vx * dt, vz * dt); if (dt > 0) { const ax = (p.x - ox) / dt, az = (p.z - oz) / dt; if (Math.abs(ax) < Math.abs(vx) * 0.5) vx *= 0.6; if (Math.abs(az) < Math.abs(vz) * 0.5) vz *= 0.6; }
       y += (m.floorAt(p.x, p.z, p.l) - y) * (1 - Math.exp(-dt * 9)); body.tick(dt, t, p.x, y, p.z, Math.hypot(vx, vz));

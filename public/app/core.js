@@ -1539,7 +1539,7 @@ function tickP(dt) {
 //  LOOP
 // ══════════════════════════════════════════
 const clock = new THREE.Clock();
-const SPEED=4.2, BOUND=15;
+const SPEED=5.5, BOUND=15, DOOR_BOUND=WALL_AXIS-1.9;
 let eWas=false, escWas=false, iCD=0;
 const near={ref:null,dist:Infinity};
 const _fwd = new THREE.Vector3();
@@ -1570,9 +1570,11 @@ const _exhibitRayMeshes = [];
 const _projTmp = new THREE.Vector3();
 
 function _syncCamera() {
-  const camX = player.position.x - Math.sin(yaw) * 4.6;
-  const camZ = player.position.z - Math.cos(yaw) * 4.6;
-  camera.position.lerp(_camTarget.set(camX, player.position.y + 3.05, Math.min(camZ, WALL_AXIS - 0.3)), 0.1);
+  let camX = player.position.x - Math.sin(yaw) * 4.6;
+  let camZ = Math.min(player.position.z - Math.cos(yaw) * 4.6, WALL_AXIS - 0.3);
+  const over = Math.abs(camX) + camZ - (WALL_DIAG - 0.3) * Math.SQRT2;          // keep it inside the corner walls too
+  if (over > 0) { camX -= Math.sign(camX) * over / 2; camZ -= over / 2; }
+  camera.position.lerp(_camTarget.set(camX, player.position.y + 3.05, camZ), 0.1);
   camera.lookAt(player.position.x, player.position.y + 1.9, player.position.z);
   camera.updateMatrixWorld();
 }
@@ -2266,7 +2268,7 @@ if (renderer && renderer.domElement && !isMobile) {
 // While a world is active it owns the frame; the hall is simply not updated or drawn.
 //   door:  { x, z (wall plane, +Z wall), half, label, enter(), approach() }      world: { frame(dt, t) }
 const _doors = [];
-let activeWorld = null, _nearDoor = null, _passage = null, _hallDPR = null;
+let activeWorld = null, _nearDoor = null, _hallDPR = null;
 function registerDoor(d) { _doors.push(d); }
 function setWorld(w, back) {
   activeWorld = w;
@@ -2567,24 +2569,17 @@ function animate() {
     moving = true;
   }
 
-  // A revealed door opens a short passage through the +Z boundary; reaching the threshold walks you in
+  // Once the room is lit the doorway side is open right up to its wall; walking into an opening takes you through
   _nearDoor = null;
-  let _zMax = BOUND, _xMin = -BOUND, _xMax = BOUND;
-  if (roomRevealed && !activeExhibit && !exhibitPhase && !_PARAMS.has('tour')) {
+  const _tour = _PARAMS.has('tour');
+  if (roomRevealed && !activeExhibit && !exhibitPhase && !_tour) {
     let d = null, d2 = 130;                                        // only the nearest door counts: its neighbour is within range too
     for (let i = 0; i < _doors.length; i++) { const ex = player.position.x - _doors[i].x, ez = player.position.z - _doors[i].z, e2 = ex * ex + ez * ez; if (e2 < d2) { d2 = e2; d = _doors[i]; } }
-    if (d) {
-      d.approach();
-      // You can only step into the passage through its opening; once inside, its sides stop you like a wall. Neither ever moves you.
-      if (_passage === d && player.position.z > BOUND) { _xMin = d.x - d.half; _xMax = d.x + d.half; _zMax = d.z - 1.2; }
-      else if (Math.abs(player.position.x - d.x) <= d.half) _zMax = d.z - 1.2;
-      _passage = _zMax > BOUND && player.position.z > BOUND ? d : null;
-      if (d2 < 49 && player.position.z - d.z > -7) _nearDoor = d;
-    }
+    if (d) { d.approach(); if (d2 < 49) _nearDoor = d; }
   }
-  player.position.x = Math.max(_xMin, Math.min(_xMax, player.position.x));
-  player.position.z = Math.max(-BOUND, Math.min(_zMax, player.position.z));
-  if (_nearDoor && player.position.z > _nearDoor.z - 2.4 && iCD <= 0) _nearDoor.enter();
+  player.position.x = Math.max(-BOUND, Math.min(BOUND, player.position.x));
+  player.position.z = Math.max(-BOUND, Math.min(roomRevealed && !_tour ? DOOR_BOUND : BOUND, player.position.z));
+  if (_nearDoor && iCD <= 0 && player.position.z > _nearDoor.z - 2.4 && Math.abs(player.position.x - _nearDoor.x) <= _nearDoor.half) _nearDoor.enter();
   player.position.y = 0;
 
   // Heavy warm-up idle gate: true stillness includes camera pan, not just movement — WASD/joystick

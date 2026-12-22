@@ -11,10 +11,13 @@ The app is **buildless ES modules** — no bundler, no package manager, no compi
 ## Running locally
 
 ```
-python -m http.server 8080 --directory public
+python serve.py
 ```
 
 Then open `http://localhost:8080/`.
+
+> Use `serve.py`, not `python -m http.server`: the plain server sends no cache headers, so browsers mix old modules with new ones
+> after an edit (a stale `main.js` once left both mosque doorways black).
 
 > Must be served over HTTP — not `file://` — because textures and modules load as separate files.
 
@@ -225,8 +228,8 @@ the mosque with the `SITE` environment variable (default `jama-masjid`), e.g. `S
   model script: floors, lamps, levels, albedos, and the spots the test scripts visit. Material ids 4, 5 and 15 always sample the ornament atlas.
 - `floors` rectangles carry a level: 0 ground, 1 gallery, 2 stairs joining both. `clear`, `floorAt` and `go` take that level.
 - `spec.keepOut` boxes are walkable but closed to the camera (porch canopies, low arches), so it never ends up behind them.
-- In the hall only the **nearest** door is live (`core.js`): its passage is entered through the opening and its sides act as walls. Never
-  reposition the visitor to fit a doorway; it reads as a glitch.
+- In the hall only the **nearest** door is live (`core.js`), and it opens only when walked into through its opening. Once the room is lit the
+  visitor can walk right up to that whole wall. Never reposition them to fit a doorway; it reads as a glitch.
 - Anything lying on the hall floor must sit wholly above y = 0. The hall is drawn again mirrored, so a slab centred on the floor z-fights its reflection.
 - Headless frame times read 33 ms when the laptop is on battery saver; compare with a blank page before suspecting the scene.
 - **To add a mosque:** a model script + site + surfaces file, an entry in `tools/mosques/sites.mjs`, `LIGHT`, `MOSQUES` (`door.js`), and a bay in `DOORS` (`hall.js`).
@@ -236,7 +239,7 @@ the mosque with the `SITE` environment variable (default `jama-masjid`), e.g. `S
 Tasteful minimalism: pale plaster, near-neutral light with only a hint of each piece's colour, and Islamic
 ornament carved **tone on tone** (star lattice, spandrels, muqarnas). No gold trim, columns or cages.
 
-- **The hall is sized by the camera.** It trails the player by 4.6 units and the player clamps at ±15, so walls
+- **The hall is sized by the camera.** It trails the player by 4.6 units and the player clamps at ±15 (up to the wall on the doorway side), so walls
   (`WALL_AXIS` 21.5, `WALL_DIAG` 26.2) can't come closer without the camera passing through them.
 - **Bespoke objects are built with `core.parts`**: put each part in a `Kit` bin with its own colour, then `into(group, mats)`
   merges per material, so hundreds of parts stay a handful of draw calls.
@@ -247,8 +250,8 @@ ornament carved **tone on tone** (star lattice, spandrels, muqarnas). No gold tr
 
 | Constant | Value | Purpose |
 |---|---|---|
-| `SPEED` | 4.2 | Player movement units/sec |
-| `BOUND` | 15 | Player boundary clamp |
+| `SPEED` | 5.5 | Player movement units/sec |
+| `BOUND` | 15 | Player boundary clamp (`DOOR_BOUND` 19.6 on the +Z doorway side) |
 | `CAM_TURN` | 2.2 | Camera rotation rad/sec |
 | `MOTE_N` | 3000 / 600 | Dust particle count desktop/mobile |
 | `MAX_P` | 90 | Particle trail max |

@@ -4,7 +4,7 @@
     {
       "name": "skin-deep",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "8080", "--directory", "public"],
+      "runtimeArgs": ["serve.py", "8080"],
       "port": 8080
     }
   ]
