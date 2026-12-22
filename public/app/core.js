@@ -2266,7 +2266,7 @@ if (renderer && renderer.domElement && !isMobile) {
 // While a world is active it owns the frame; the hall is simply not updated or drawn.
 //   door:  { x, z (wall plane, +Z wall), half, label, enter(), approach() }      world: { frame(dt, t) }
 const _doors = [];
-let activeWorld = null, _nearDoor = null, _hallDPR = null;
+let activeWorld = null, _nearDoor = null, _passage = null, _hallDPR = null;
 function registerDoor(d) { _doors.push(d); }
 function setWorld(w, back) {
   activeWorld = w;
@@ -2570,12 +2570,17 @@ function animate() {
   // A revealed door opens a short passage through the +Z boundary; reaching the threshold walks you in
   _nearDoor = null;
   let _zMax = BOUND, _xMin = -BOUND, _xMax = BOUND;
-  if (roomRevealed && !activeExhibit && !exhibitPhase && !_PARAMS.has('tour')) for (let i = 0; i < _doors.length; i++) {
-    const d = _doors[i], dx = player.position.x - d.x, dz = player.position.z - d.z, d2 = dx * dx + dz * dz;
-    if (d2 < 130) d.approach();
-    if (Math.abs(dx) <= d.half + 0.02) _zMax = d.z - 1.2;
-    if (player.position.z > BOUND + 0.05) { _xMin = d.x - d.half; _xMax = d.x + d.half; }
-    if (d2 < 49 && dz > -7) _nearDoor = d;
+  if (roomRevealed && !activeExhibit && !exhibitPhase && !_PARAMS.has('tour')) {
+    let d = null, d2 = 130;                                        // only the nearest door counts: its neighbour is within range too
+    for (let i = 0; i < _doors.length; i++) { const ex = player.position.x - _doors[i].x, ez = player.position.z - _doors[i].z, e2 = ex * ex + ez * ez; if (e2 < d2) { d2 = e2; d = _doors[i]; } }
+    if (d) {
+      d.approach();
+      // You can only step into the passage through its opening; once inside, its sides stop you like a wall. Neither ever moves you.
+      if (_passage === d && player.position.z > BOUND) { _xMin = d.x - d.half; _xMax = d.x + d.half; _zMax = d.z - 1.2; }
+      else if (Math.abs(player.position.x - d.x) <= d.half) _zMax = d.z - 1.2;
+      _passage = _zMax > BOUND && player.position.z > BOUND ? d : null;
+      if (d2 < 49 && player.position.z - d.z > -7) _nearDoor = d;
+    }
   }
   player.position.x = Math.max(_xMin, Math.min(_xMax, player.position.x));
   player.position.z = Math.max(-BOUND, Math.min(_zMax, player.position.z));

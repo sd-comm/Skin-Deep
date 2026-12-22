@@ -1,6 +1,7 @@
 // ══ JAMA MASJID, OLD DELHI (1650–56) ══ — what this mosque adds to the engine: where you arrive, how bright it
 // feels, and the moving things — the crystal chandelier under the central dome, and the kites and pigeons.
 import { beadMaterial, birdMaterial } from './stone.js';
+import { surf } from './jama-masjid-surfaces.js';
 const at = (f) => new URL('../../mosques/jama-masjid/' + f, import.meta.url).href;
 const cell = (x, y, w, h) => [x / 4096, 1 - (y + h) / 4096, w / 4096, h / 4096];          // tools/mosques/atlas-layout.mjs
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -9,7 +10,7 @@ export const site = {
   id: 'jama-masjid', title: 'Jama Masjid', place: 'Old Delhi', built: '1650–1656',
   model: at('model.bin'), ornament: at('ornament.webp'), net: cell(3472, 16, 512, 512), musalla: cell(2880, 1616, 520, 1040),
   pool: { x: 0, z: 31, hx: 7.1, hz: 6.4, water: 0.40 }, shadow: { at: [0, 6, 30], r: 76, k: 0.80 },
-  hall: [33, 0],                                                                                // half-width and front of the roofed hall
+  surf, hall: [33, 0],                                                                                // half-width and front of the roofed hall
   spawn: { x: 0, z: 70, yaw: Math.PI, pitch: 0.16 },
   exit: (x, z) => z > 80.5 && Math.abs(x) < 5,                                              // back out through the east gate
   // Eyes adapt: brighter under the vaults, and brighter still when looking away from the arcade

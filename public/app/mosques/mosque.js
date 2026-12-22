@@ -2,8 +2,8 @@
 // Turns a baked model (tools/mosques/bake.mjs) into a walkable place: loads it off-thread, uploads it in slices,
 // draws the sun's shadow map once, mirrors the pool, and answers "where can feet go". Knows nothing about any
 // particular mosque — that lives in a site file such as jama-masjid.js.
-import { S, paintStone, bakeOrnament, stoneMaterial, depthMaterial, skyMaterial, waterMaterial } from './stone.js';
-import { SUN_DIR } from './light.js';
+import { S, paintStone, bakeOrnament, stoneMaterial, depthMaterial, skyMaterial, waterMaterial, setLight } from './stone.js';
+import { LIGHT } from './light.js';
 const THREE = window.THREE;
 const frame = () => new Promise(r => { let done = false; const f = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(f); setTimeout(f, 60); });
 
@@ -24,7 +24,7 @@ export async function buildMosque(renderer, site, { lite = false, onProgress = (
   const data = await fetchModel(site.model); onProgress(0.45);
   const { head, col, vox, idx } = data, scene = new THREE.Scene(), owned = [];
   const camera = new THREE.PerspectiveCamera(65, 1, 0.08, 900), aniso = Math.min(lite ? 4 : 12, renderer.capabilities.getMaxAnisotropy());
-  scene.autoUpdate = true;
+  scene.autoUpdate = true; const light = LIGHT[site.id]; setLight(light);
 
   // ── Textures ──
   const bmp = await image, tex = bakeOrnament(renderer, bmp, aniso); bmp.close?.(); owned.push(tex); onProgress(0.55); await frame();
@@ -33,7 +33,7 @@ export async function buildMosque(renderer, site, { lite = false, onProgress = (
   Object.assign(S.uSand, { value: s }); S.uSandN.value = sn; S.uMarb.value = m; S.uMarbN.value = mn; S.uOrn.value = tex.texture; S.uNet.value.fromArray(site.net); S.uMus.value.fromArray(site.musalla); S.uHall.value.fromArray(site.hall); await frame();
 
   // ── Building ──
-  const stone = stoneMaterial({ lite, taps: lite ? 1 : 6 }), stoneFar = lite ? stone : stoneMaterial({ lite: true, taps: 1 }), depth = depthMaterial(); owned.push(stone, stoneFar, depth);
+  const stone = stoneMaterial({ lite, taps: lite ? 1 : 6, surf: site.surf }), stoneFar = lite ? stone : stoneMaterial({ lite: true, taps: 1, surf: site.surf }), depth = depthMaterial(); owned.push(stone, stoneFar, depth);
   const at = (arr, k, off, c, n, norm) => { const a = new THREE.BufferAttribute(arr.subarray(off * k, (off + c) * k), k, norm); a.onUpload(function () { this.array = null; }); return a; };
   const pos = new Int16Array(data.pos.buffer), nrm = new Int8Array(data.nrm.buffer), uv = new Int16Array(data.uv.buffer), chunks = [];
   let up = 0;
@@ -49,7 +49,7 @@ export async function buildMosque(renderer, site, { lite = false, onProgress = (
   sky.onBeforeRender = (r, sc, cam) => { sky.material.uniforms.uInv.value.copy(cam.matrixWorld).multiply(cam.projectionMatrixInverse); sky.material.uniformsNeedUpdate = true; };
 
   // ── Sun shadow, drawn once ──
-  const sun = new THREE.Vector3(...SUN_DIR), N = lite ? 2048 : 4096, B = site.shadow, sc = new THREE.OrthographicCamera(-B.r, B.r, B.r * B.k, -B.r * B.k, 1, 420);
+  const sun = new THREE.Vector3(...light.dir), N = lite ? 2048 : 4096, B = site.shadow, sc = new THREE.OrthographicCamera(-B.r, B.r, B.r * B.k, -B.r * B.k, 1, 420);
   sc.position.fromArray(B.at).addScaledVector(sun, 200); sc.up.set(0, 1, 0); sc.lookAt(...B.at); sc.updateMatrixWorld();
   const st = new THREE.WebGLRenderTarget(N, N, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, format: THREE.RedFormat }); st.texture.internalFormat = 'R8'; st.depthTexture = new THREE.DepthTexture(N, N, THREE.UnsignedIntType); owned.push(st);
   S.uShadow.value = st.depthTexture; S.uShadowPx.value = 1 / N; S.uShadowM.value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(sc.projectionMatrix).multiply(sc.matrixWorldInverse);
@@ -94,11 +94,12 @@ export async function buildMosque(renderer, site, { lite = false, onProgress = (
   }
 
   // ── Footing ──
-  const C = head.col, solid = (x, z) => { const i = Math.floor((x - C.x0) / C.cs), j = Math.floor((z - C.z0) / C.cs); if (i < 0 || j < 0 || i >= C.w || j >= C.h) return true; const k = j * C.w + i; return (col[k >> 3] >> (k & 7) & 1) === 1; };
-  const floorAt = (x, z) => { let y = -99; for (const f of head.floors) if (x >= f[0] && x <= f[2] && z >= f[1] && z <= f[3]) y = f.length > 5 ? f[4] + (f[5] - f[4]) * (z - f[1]) / (f[3] - f[1]) : f[4]; return y; };
+  // Floors are [x0, z0, x1, z1, y] or, for ramps along z, [.., y0, y1, level]. Level 1 (a gallery) has its own wall map; stairs belong to both.
+  const C = head.col, two = (C.levels || 1) > 1, plane = C.w * C.h >> 3, solid = (x, z, l = 0) => { const i = Math.floor((x - C.x0) / C.cs), j = Math.floor((z - C.z0) / C.cs); if (i < 0 || j < 0 || i >= C.w || j >= C.h) return true; const k = j * C.w + i; return (col[(k >> 3) + l * plane] >> (k & 7) & 1) === 1; };
+  const floorAt = (x, z, l = 0) => { let y = -99; for (const f of head.floors) if (((f[6] || 0) === l || f[6] === 2) && x >= f[0] && x <= f[2] && z >= f[1] && z <= f[3]) y = f.length > 5 ? f[4] + (f[5] - f[4]) * (z - f[1]) / (f[3] - f[1]) : f[4]; return y; };
   const RING = Array.from({ length: 12 }, (_, i) => [Math.cos(i * Math.PI / 6), Math.sin(i * Math.PI / 6)]);
-  const clear = (x, z, r = 0.3) => { for (const [a, b] of RING) if (solid(x + a * r, z + b * r) || solid(x + a * r * 0.5, z + b * r * 0.5)) return false; return !solid(x, z); };
-  const air = (x, y, z) => { const i = Math.floor((x - C.x0) / C.vx), j = Math.floor((z - C.z0) / C.vx), k = Math.floor((y - C.vy) / C.vx); return i < 0 || j < 0 || i >= C.vw || j >= C.vw || k < 0 || k > 31 || (vox[j * C.vw + i] >>> k & 1) === 0; };
+  const clear = (x, z, l = 0, r = 0.3) => { for (const [a, b] of RING) if (solid(x + a * r, z + b * r, l) || solid(x + a * r * 0.5, z + b * r * 0.5, l)) return false; return !solid(x, z, l); };
+  const VK = C.vk || 1, air = (x, y, z) => { const i = Math.floor((x - C.x0) / C.vx), j = Math.floor((z - C.z0) / C.vx), k = Math.floor((y - C.vy) / C.vx); return i < 0 || j < 0 || i >= C.vw || j >= C.vw || k < 0 || k >= VK * 32 || (vox[(j * C.vw + i) * VK + (k >> 5)] >>> (k & 31) & 1) === 0; };
   // How far a camera can back off from a → b (0..1). A pier thin enough to see round is let past; a wall is not.
   const boom = (ax, ay, az, bx, by, bz) => {
     const L = Math.hypot(bx - ax, by - ay, bz - az) || 1, n = Math.ceil(L / 0.12), h = Math.hypot(bx - ax, bz - az) || 1, sx = -(bz - az) / h, sz = (bx - ax) / h; let ok = 0;
@@ -107,7 +108,8 @@ export async function buildMosque(renderer, site, { lite = false, onProgress = (
       if (room(x, y, z)) ok = t; else if (!air(x, y, z) && !(air(x + sx * 0.8, y, z + sz * 0.8) && air(x - sx * 0.8, y, z - sz * 0.8))) break; }
     return ok;
   };
-  const step = (p, x, z) => { const y = floorAt(x, z); return y > -4 && Math.abs(y - floorAt(p.x, p.z)) < 0.68 && clear(x, z); };
+  const step = (p, x, z) => { const h = floorAt(p.x, p.z, p.l || 0), can = (l) => { const y = floorAt(x, z, l); return y > -4 && Math.abs(y - h) < 0.68 && clear(x, z, l); };
+    if (can(p.l || 0)) return true; if (two && can(1 - (p.l || 0))) { p.l = 1 - (p.l || 0); return true; } return false; };
   const walk = (p, dx, dz) => {                                // slide along whatever is in the way
     const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.1)); dx /= n; dz /= n;
     for (let i = 0; i < n; i++) { if (step(p, p.x + dx, p.z + dz)) { p.x += dx; p.z += dz; } else if (step(p, p.x + dx, p.z)) p.x += dx; else if (step(p, p.x, p.z + dz)) p.z += dz; else break; }

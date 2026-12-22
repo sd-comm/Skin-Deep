@@ -8,7 +8,8 @@ import { buildOrb } from '../world/pieces.js';
 import { DOORS } from '../world/hall.js';
 const { THREE, scene, player, renderer, keys, isMobile } = core;
 
-const MOSQUES = [{ id: 'jama-masjid', door: DOORS[0], title: 'Jama Masjid', place: 'Old Delhi', built: '1650 – 1656', site: () => import('./jama-masjid.js'), portal: 'mosques/jama-masjid/portal.webp' }];
+const MOSQUES = [{ id: 'jama-masjid', door: DOORS[0], title: 'Jama Masjid', place: 'Old Delhi', built: '1650 – 1656', site: () => import('./jama-masjid.js'), portal: 'mosques/jama-masjid/portal.webp' },
+  { id: 'sultan-mosque', door: DOORS[1], title: 'Sultan Mosque', place: 'Singapore', built: '1924 – 1928', site: () => import('./sultan-mosque.js'), portal: 'mosques/sultan-mosque/portal.webp' }];
 
 const $ = (id) => document.getElementById(id);
 const elVeil = $('world-veil'), elTitle = $('world-title'), elPlace = $('world-place'), elBar = $('world-bar-fill'), elBack = $('world-back'), elHint = $('world-hint');
@@ -78,8 +79,8 @@ function makeOrb(m) {
     dispose() { orb.geometry.dispose(); orb.material.dispose(); g.dispose(); mat.dispose(); m.S.uOrb.value.set(0, -99, 0, 0); } };
 }
 function makeVisit(m, site) {
-  const p = { x: site.spawn.x, z: site.spawn.z }, cam = m.camera, el = renderer.domElement, ac = new AbortController(), on = { signal: ac.signal, passive: true }, body = makeOrb(m); cam.rotation.order = 'YXZ';
-  let yaw = site.spawn.yaw, pitch = site.spawn.pitch, tyaw = yaw, tpitch = pitch, vx = 0, vz = 0, y = m.floorAt(p.x, p.z), drag = null, W = 0, H = 0, moved = false, escWas = true, reach = 1, dip = 1, lx = p.x, lz = p.z, ly = y;
+  const p = { x: site.spawn.x, z: site.spawn.z, l: 0 }, cam = m.camera, el = renderer.domElement, ac = new AbortController(), on = { signal: ac.signal, passive: true }, body = makeOrb(m); cam.rotation.order = 'YXZ';
+  let yaw = site.spawn.yaw, pitch = site.spawn.pitch, tyaw = yaw, tpitch = pitch, vx = 0, vz = 0, y = m.floorAt(p.x, p.z, 0), drag = null, W = 0, H = 0, moved = false, escWas = true, reach = 1, dip = 1, lx = p.x, lz = p.z, ly = y;
   const LOW = -0.75, HIGH = 1.25, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const look = (dx, dy, k) => { tyaw -= dx * k; tpitch = clamp(tpitch - dy * k, LOW, HIGH); hush(); };
   el.addEventListener('pointerdown', (e) => { if (!drag) drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; }, on);
@@ -98,20 +99,20 @@ function makeVisit(m, site) {
       const l = Math.hypot(f, s), sp = (keys.ShiftLeft || keys.ShiftRight ? 9.0 : 4.2) / Math.max(1, l), sn = Math.sin(yaw), cs = Math.cos(yaw), a = 1 - Math.exp(-dt * 9); if (l > 0.1) hush();
       vx += ((sn * f - cs * s) * sp - vx) * a; vz += ((cs * f + sn * s) * sp - vz) * a;
       const ox = p.x, oz = p.z; if (vx * vx + vz * vz > 1e-4) m.walk(p, vx * dt, vz * dt); if (dt > 0) { const ax = (p.x - ox) / dt, az = (p.z - oz) / dt; if (Math.abs(ax) < Math.abs(vx) * 0.5) vx *= 0.6; if (Math.abs(az) < Math.abs(vz) * 0.5) vz *= 0.6; }
-      y += (m.floorAt(p.x, p.z) - y) * (1 - Math.exp(-dt * 9)); body.tick(dt, t, p.x, y, p.z, Math.hypot(vx, vz));
+      y += (m.floorAt(p.x, p.z, p.l) - y) * (1 - Math.exp(-dt * 9)); body.tick(dt, t, p.x, y, p.z, Math.hypot(vx, vz));
       // Camera: trails a little when moving; sinks towards the ground as you look up, so the orb stays with you under the domes
       const c = 1 - Math.exp(-dt * 7); lx += (p.x - lx) * c; lz += (p.z - lz) * c; ly += (y - ly) * c;
       const up = clamp(pitch / 0.8, 0, 1), dn = clamp(-pitch / 0.75, 0, 1), back = BACK * (1 - 0.35 * dn - 0.25 * up), rise = RISE + 1.6 * dn - 2.35 * up * (2 - up), head = y + 1.0;
       // Stone overhead or behind? Look a moment ahead, and either dip under it or close in — gliding, never snapping
-      const cx = lx - sn * back, cz = lz - cs * back, ax = vx * 0.45, az = vz * 0.45, ahead = m.clear(p.x + ax, p.z + az), test = (q) => Math.min(m.boom(p.x, head, p.z, cx, ly + rise * q, cz), !ahead ? 1 : m.boom(p.x + ax, head, p.z + az, cx + ax, ly + rise * q, cz + az));
+      const cx = lx - sn * back, cz = lz - cs * back, ax = vx * 0.45, az = vz * 0.45, ahead = m.clear(p.x + ax, p.z + az, p.l), test = (q) => Math.min(m.boom(p.x, head, p.z, cx, ly + rise * q, cz), !ahead ? 1 : m.boom(p.x + ax, head, p.z + az, cx + ax, ly + rise * q, cz + az));
       let q = 1, free = test(1); if (free < 0.95 && !up) for (const k of [0.72, 0.45]) { const v = test(k); if (v > free + 0.15) { q = k; free = v; } }
       dip += (q - dip) * (dt ? 1 - Math.exp(-dt * 6) : 1); const cy = ly + rise * dip;
       if (!dt) reach = free; else reach += clamp((free - reach) * (1 - Math.exp(-dt * (free < reach ? 9 : 3))), -2.6 * dt, 1.2 * dt);
       cam.position.set(p.x + (cx - p.x) * reach, head + (cy - head) * reach, p.z + (cz - p.z) * reach); cam.rotation.set(pitch - TILT, yaw + Math.PI, 0); body.orb.visible = reach * back > 0.55;
       m.update(dt, t); m.render();
-      const esc = !!keys.Escape; if (leave && !busy && ((esc && !escWas) || site.exit(p.x, p.z))) leave(); escWas = esc;
+      const esc = !!keys.Escape; if (leave && !busy && ((esc && !escWas) || site.exit(p.x, p.z, p.l))) leave(); escWas = esc;
     },
-    p, get yaw() { return yaw; }, m, look: (a, b) => { tyaw = yaw = a; tpitch = pitch = b; }, go(x, z) { p.x = lx = x; p.z = lz = z; y = ly = m.floorAt(x, z); }, get reach() { return reach; },
+    p, get yaw() { return yaw; }, m, look: (a, b) => { tyaw = yaw = a; tpitch = pitch = b; }, go(x, z, l = 0) { p.x = lx = x; p.z = lz = z; p.l = l; y = ly = m.floorAt(x, z, l); }, get reach() { return reach; },
   };
 }
 elBack.addEventListener('click', () => leave?.());

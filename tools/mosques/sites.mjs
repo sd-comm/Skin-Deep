@@ -1,0 +1,5 @@
+// The mosques the tools know about. Every command takes SITE=<id> (default jama-masjid).
+import { fileURLToPath } from 'node:url';
+export const SITE = process.env.SITE || 'jama-masjid';
+export const LOAD = { 'jama-masjid': () => import('./jama-masjid.mjs'), 'sultan-mosque': () => import('./sultan-mosque.mjs') };
+export const outDir = fileURLToPath(new URL(`../../public/mosques/${SITE}/`, import.meta.url));

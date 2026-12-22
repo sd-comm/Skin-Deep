@@ -18,7 +18,8 @@ const WARM = [1.0, 0.77, 0.54];
 const PLASTER = 0, BRONZE = 1, LATTICE = 2, LAMP = 3, FRIEZE = 4;
 const FLOOR_CELL = 1.7;
 // Doorways out of the hall (app/mosques/door.js): the bay beside the +Z portal. x/z = centre of the opening on the wall plane.
-export const DOORS = [{ wall: 0, bay: 1, x: -AXIS_LEN / 5, z: WALL_AXIS, half: 1.71, height: 3.4 + archRise(2.2, 1.2) }];
+export const DOORS = [{ wall: 0, bay: 1, x: -AXIS_LEN / 5, z: WALL_AXIS, half: 1.71, height: 3.4 + archRise(2.2, 1.2) },
+  { wall: 0, bay: -1, x: AXIS_LEN / 5, z: WALL_AXIS, half: 1.71, height: 3.4 + archRise(2.2, 1.2) }];
 
 const sat = (hex) => {                                     // piece colour → a breath of it in warm light
   const c = new THREE.Color(hex);
@@ -64,7 +65,8 @@ export function buildHall({ scene, mirror, renderer, isMobile, aniso, stations }
       const o = a - step * i;
       put(archBand(o + 0.02, o - step, s, c, 0.34, 0.03, seg), 0, 0, -0.10 - i * (door ? 0.42 : 0.24), PLASTER, i ? inside : front, i ? gIn : wash);
     }
-    if (door) { put(new THREE.BoxGeometry(a * 2, 0.04, 1.5), 0, 0, -0.75, PLASTER, inside, gIn); return; }   // open: door.js hangs the view behind
+    if (door) { put(new THREE.BoxGeometry(a * 2, 0.05, 1.5), 0, 0.026, -0.75, PLASTER, inside, gIn); return; }   // wholly above y = 0, or it z-fights its own reflection
+    // (an open door stops here: door.js hangs the view behind)
     const lw = (a - step * N) * 2 + 0.1, lh = top + 0.1, cell = 0.62;
     put(new THREE.PlaneGeometry(lw, lh), 0, lh / 2, -1.38, LATTICE, inside, glow, [lw / cell, lh / cell]);
     put(new THREE.BoxGeometry(lw + 0.3, 0.16, 0.5), 0, 0.08, -1.15, PLASTER, inside, gIn);

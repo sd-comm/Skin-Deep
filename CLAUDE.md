@@ -48,7 +48,8 @@ public/                          — Cloudflare Pages web root (the deployed sit
       door.js      — the doorways, the veil, and the visit: the hall's orb and trailing camera; the only part loaded up front
       mosque.js    — builds any mosque from its baked model: shadows, pool mirror, collision
       stone.js, light.js — stone/ornament/water/sky shaders; sun and sky shared with the offline bake
-      jama-masjid.js — one site's data and furnishings (chandelier, birds)
+      jama-masjid.js, sultan-mosque.js — one site's data and furnishings (chandeliers, fans, birds)
+      *-surfaces.js — that site's finishes
     photo-worker.js — fetch + decode + flip photos off the main thread
     exhibits/      — one file per exhibition (alim-photographer, masjid-uncles, vinyl-crate,
                      crt-tv, babajis-britain, jummah-aesthetics, mpc-2000, outsaeda):
@@ -198,27 +199,37 @@ The capture carries no audio (the embeds are muted), which is what a voice-over 
 
 ### Mosques
 
-A lit doorway in the hall's +Z wall leads to **Jama Masjid, Old Delhi**; more mosques are planned. Inside, `core.setWorld(world)`
+Two lit doorways in the hall's +Z wall lead to **Jama Masjid, Old Delhi** (`jama-masjid`) and **Sultan Mosque, Singapore** (`sultan-mosque`); a third is planned. Inside, `core.setWorld(world)`
 hands the whole frame to the mosque (`animate()` returns early) and the hall is not updated or drawn. Escape, the button, or
-walking out of the east gate brings the visitor back. The visitor stays the orb, framed as in the hall (`BACK`/`RISE` in `door.js` mirror `_syncCamera`). `?goto=jama-masjid` goes straight in.
+walking out of the site's `exit` (the east gate; the far end of Bussorah Street) brings the visitor back. The visitor stays the orb, framed as in the hall (`BACK`/`RISE` in `door.js` mirror `_syncCamera`). `?goto=<id>` goes straight in.
 
-Metres; +X north, +Z east, −Z qibla; y = 0 is the courtyard. Nothing is modelled in the browser. In `tools/mosques`:
+Metres; −Z is the qibla, +Z the entrance side; y = 0 is the ground outside. Nothing is modelled in the browser. In `tools/mosques`, pick
+the mosque with the `SITE` environment variable (default `jama-masjid`), e.g. `SITE=sultan-mosque node bake.mjs`:
 
 | Command | Does |
 |---|---|
-| `node bake.mjs [--quick]` | builds the mesh (`jama-masjid.mjs` + `kit.mjs`), path-traces bounced light per vertex, writes `model.bin` incl. the collision map (~2 min; quick ~30 s) |
+| `node bake.mjs [--quick]` | builds the mesh (`<id>.mjs` + `kit.mjs`), path-traces bounced light and lamps per vertex, writes `model.bin` incl. the collision map (~2–4 min; quick ~1 min) |
 | `node bake.mjs --map` | geometry untouched: rebuilds only the walking bitmap and the voxels the camera steers by (seconds) |
 | `node atlas.mjs` | paints calligraphy and inlay as a distance field → `ornament.webp` (needs ffmpeg + network for the Amiri font) |
 | `node portal.mjs` | renders the still behind the hall's doorway |
 | `node check.mjs`, `node walk.mjs` | mesh sanity; flood-fill proving every space can be reached on foot |
 | `node shots.mjs out name:x,y,z,yaw,pitch[,fov]` | stills (yaw 180 faces the prayer hall; `Q=back` paints inside-out faces magenta) |
-| `node orb.mjs out name:x,z,yaw,pitch` | stills of the orb in the live app, plus camera smoothness along four walks |
+| `node orb.mjs out name:x,z,yaw,pitch` | stills of the orb in the live app, plus camera smoothness along the site's walks (level as a 5th value for the gallery) |
 | `node visit.mjs out` | 1080p frame times, drag/touch look, leaks across re-entry (`MOBILE=1`) |
 | `node hall.mjs out` | end-to-end: hall → door → mosque → back, with frame times (`MOBILE=1`) |
+| `node doors.mjs [door] [out]` | walks into every hall doorway off-centre and at an angle: right mosque opens, nothing pushes the visitor sideways |
 
 - **Re-bake after any change to geometry or `light.js`**; shader-only changes in `stone.js` don't need it.
 - Sun shadows are a depth map drawn once behind the veil; bounced light is per vertex, so big flat surfaces need subdividing (`b.L`).
-- **To add a mosque:** a model script + site file, an entry in `MOSQUES` (`door.js`), and a bay in `DOORS` (`hall.js`).
+- Each site has its own finishes in `<id>-surfaces.js` (GLSL spliced into `stone.js`), light in `LIGHT` (`light.js`), and a `spec` export in its
+  model script: floors, lamps, levels, albedos, and the spots the test scripts visit. Material ids 4, 5 and 15 always sample the ornament atlas.
+- `floors` rectangles carry a level: 0 ground, 1 gallery, 2 stairs joining both. `clear`, `floorAt` and `go` take that level.
+- `spec.keepOut` boxes are walkable but closed to the camera (porch canopies, low arches), so it never ends up behind them.
+- In the hall only the **nearest** door is live (`core.js`): its passage is entered through the opening and its sides act as walls. Never
+  reposition the visitor to fit a doorway; it reads as a glitch.
+- Anything lying on the hall floor must sit wholly above y = 0. The hall is drawn again mirrored, so a slab centred on the floor z-fights its reflection.
+- Headless frame times read 33 ms when the laptop is on battery saver; compare with a blank page before suspecting the scene.
+- **To add a mosque:** a model script + site + surfaces file, an entry in `tools/mosques/sites.mjs`, `LIGHT`, `MOSQUES` (`door.js`), and a bay in `DOORS` (`hall.js`).
 
 ### Look and modelling rules
 

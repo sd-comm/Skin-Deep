@@ -1,15 +1,14 @@
-// ══ BUILD + BAKE ══ (dev-only)   node bake.mjs [--rays 128] [--quick]
+// ══ BUILD + BAKE ══ (dev-only)   SITE=<id> node bake.mjs [--rays 128] [--quick] [--map]
 // Builds the mosque, path-traces sky and bounced light into its vertices across worker threads,
-// and writes public/mosques/jama-masjid/model.bin (gzip) for the runtime loader.
+// and writes public/mosques/<id>/model.bin (gzip) for the runtime loader.
 import { Worker, isMainThread, workerData, parentPort } from 'node:worker_threads';
 import { gzipSync } from 'node:zlib';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
-import { SUN_DIR, SUN_E, BAKE_MAX, sky } from '../../public/app/mosques/light.js';
-
-const ALB = { 0: [.43, .175, .125], 1: [.43, .175, .125], 2: [.72, .69, .63], 3: [.72, .69, .63], 4: [.46, .23, .17], 5: [.62, .59, .54], 6: [.44, .215, .16], 7: [.66, .63, .57], 8: [.24, .07, .06], 9: [.05, .05, .05],
-  10: [.5, .34, .12], 11: [.70, .67, .61], 12: [.10, .06, .04], 13: [.07, .11, .04], 14: [.42, .36, .30], 15: [.70, .68, .63], 16: [.8, .8, .8], 17: [.24, .20, .15], 18: [.46, .34, .22] };
+import { LIGHT, BAKE_MAX, sky } from '../../public/app/mosques/light.js';
+import { SITE, LOAD, outDir } from './sites.mjs';
+const L0 = LIGHT[SITE], SUN_DIR = L0.dir, SUN_E = L0.E;
 
 // ── BVH ── binned SAH, flat arrays
 function buildBVH(pos, idx) {
@@ -50,7 +49,7 @@ function trace(B, ox, oy, oz, dx, dy, dz, tmax, any) {
 }
 
 if (!isMainThread) {
-  const { g, B, adjS, adj, E0, E, F, D, A, next } = workerData, { pos, nor, idx, mat } = g; let seed = workerData.seed; const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const { g, B, adjS, adj, E0, E, EL, AL, lamps, F, D, A, next } = workerData, { pos, nor, idx, mat } = g; let seed = workerData.seed; const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const o = [0, 0, 0], s = [0, 0, 0]; const origin = (v) => {     // a point near the vertex on one of its triangles, lifted off the surface
     const k = adjS[v] + ((rnd() * (adjS[v + 1] - adjS[v])) | 0), t = adj[k] * 3; let a = rnd(), b = rnd(); if (a + b > 1) { a = 1 - a; b = 1 - b; } a *= 0.42; b *= 0.42; const c = 1 - a - b; let i0 = idx[t], i1 = idx[t + 1], i2 = idx[t + 2]; if (i1 === v) { i1 = i0; } else if (i2 === v) { i2 = i0; }
     for (let d = 0; d < 3; d++) o[d] = pos[v * 3 + d] * c + pos[i1 * 3 + d] * a + pos[i2 * 3 + d] * b + nor[v * 3 + d] * 0.012; };
@@ -59,12 +58,17 @@ if (!isMainThread) {
     while ((done = Atomics.add(next, 0, 512)) < nv) for (let v = done; v < Math.min(nv, done + 512); v++) {
       const nx = nor[v * 3], ny = nor[v * 3 + 1], nz = nor[v * 3 + 2];
       if (adjS[v + 1] === adjS[v]) { F[v] = 1; continue; }
-      if (pass === 0) { const c = nx * SUN_DIR[0] + ny * SUN_DIR[1] + nz * SUN_DIR[2]; let q = 0; if (c > 0) for (let k = 0; k < 10; k++) { origin(v); if (!trace(B, o[0], o[1], o[2], ...SUN_DIR, 1e4, true)) q++; } for (let d = 0; d < 3; d++) E0[v * 3 + d] = Math.max(0, c) * q / 10 * SUN_E[d]; continue; }
+      if (pass === 0) { const c = nx * SUN_DIR[0] + ny * SUN_DIR[1] + nz * SUN_DIR[2]; let q = 0; if (c > 0) for (let k = 0; k < 10; k++) { origin(v); if (!trace(B, o[0], o[1], o[2], ...SUN_DIR, 1e4, true)) q++; } for (let d = 0; d < 3; d++) E0[v * 3 + d] = Math.max(0, c) * q / 10 * SUN_E[d];
+        for (const [lx, ly, lz, r, cr, cg, cb] of lamps) {               // lamps: soft spheres of intensity c, with shadows
+          const X = lx - pos[v * 3], Y = ly - pos[v * 3 + 1], Z = lz - pos[v * 3 + 2], d2 = X * X + Y * Y + Z * Z; if (d2 > 900 || X * nx + Y * ny + Z * nz < -r) continue; let q2 = 0; const n = 6;
+          for (let k = 0; k < n; k++) { origin(v); const a = rnd() * 6.2832, h = rnd() * 2 - 1, w = Math.sqrt(1 - h * h) * r, dx = lx + Math.cos(a) * w - o[0], dy = ly + h * r - o[1], dz = lz + Math.sin(a) * w - o[2], l = Math.hypot(dx, dy, dz), cs = (dx * nx + dy * ny + dz * nz) / l; if (cs > 0 && !trace(B, o[0], o[1], o[2], dx / l, dy / l, dz / l, l, true)) q2 += cs / (l * l + r * r); }
+          EL[v * 3] += cr * q2 / n; EL[v * 3 + 1] += cg * q2 / n; EL[v * 3 + 2] += cb * q2 / n; }
+        continue; }
       const sg = nz >= 0 ? 1 : -1, aa = -1 / (sg + nz), bb = nx * ny * aa, tx = 1 + sg * nx * nx * aa, ty = sg * bb, tz = -sg * nx, bx = bb, by = sg + ny * ny * aa, bz = -ny;
       let r = 0, gg = 0, bl = 0, bad = 0, ok = 0, ao = 0, mx = 0, my = 0, mz = 0; const m = Math.round(Math.sqrt(rays)), jx = rnd();
       for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) { const u = (i + rnd()) / m, ph = 2 * Math.PI * ((j + rnd()) / m), rr = Math.sqrt(u), lx = rr * Math.cos(ph), ly = rr * Math.sin(ph), lz = Math.sqrt(1 - u), dx = tx * lx + bx * ly + nx * lz, dy = ty * lx + by * ly + ny * lz, dz = tz * lx + bz * ly + nz * lz; origin(v);
-        if (trace(B, o[0], o[1], o[2], dx, dy, dz, 1e4, false)) { if (hit.back) { bad++; continue; } ok++; if (hit.t > 3.5) ao++; else ao += hit.t / 3.5; const t = hit.id * 3, i0 = idx[t], i1 = idx[t + 1], i2 = idx[t + 2], w0 = 1 - hit.u - hit.v, al = ALB[mat[i0]]; for (let d = 0; d < 3; d++) s[d] = al[d] / Math.PI * (w0 * (E0[i0 * 3 + d] + E[i0 * 3 + d]) + hit.u * (E0[i1 * 3 + d] + E[i1 * 3 + d]) + hit.v * (E0[i2 * 3 + d] + E[i2 * 3 + d])); }
-        else { ok++; ao++; sky(dx, dy, dz, s); }
+        if (trace(B, o[0], o[1], o[2], dx, dy, dz, 1e4, false)) { if (hit.back) { bad++; continue; } ok++; if (hit.t > 3.5) ao++; else ao += hit.t / 3.5; const t = hit.id * 3, i0 = idx[t], i1 = idx[t + 1], i2 = idx[t + 2], w0 = 1 - hit.u - hit.v, al = i0 * 3; for (let d = 0; d < 3; d++) s[d] = AL[al + d] / Math.PI * (w0 * (E0[i0 * 3 + d] + E[i0 * 3 + d]) + hit.u * (E0[i1 * 3 + d] + E[i1 * 3 + d]) + hit.v * (E0[i2 * 3 + d] + E[i2 * 3 + d])); }
+        else { ok++; ao++; sky(L0, dx, dy, dz, s); }
         r += s[0]; gg += s[1]; bl += s[2]; const L = s[0] + s[1] + s[2]; mx += dx * L; my += dy * L; mz += dz * L; }
       F[v] = bad > ok * 0.8 ? 1 : 0; workerData.H[v] = ok <= m * m * 0.012 ? 1 : 0; const k = Math.PI / Math.max(1, ok); workerData.EN[v * 3] = r * k; workerData.EN[v * 3 + 1] = gg * k; workerData.EN[v * 3 + 2] = bl * k; const l = Math.hypot(mx, my, mz) || 1; D[v * 3] = mx / l; D[v * 3 + 1] = my / l; D[v * 3 + 2] = mz / l; A[v] = ao / Math.max(1, ok);
     }
@@ -72,41 +76,45 @@ if (!isMainThread) {
   });
 } else {
   const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : +process.argv[i + 1]; }, quick = process.argv.includes('--quick');
-  const { buildJama, FLOORS } = await import('./jama-masjid.mjs');
-  console.time('model'); const G = buildJama().build(); console.timeEnd('model'); const nv = G.pos.length / 3, nt = G.idx.length / 3; console.log(nv, 'verts', nt, 'tris');
+  const { spec } = await LOAD[SITE](), FLOORS = spec.floors, lamps = spec.lamps || [], levels = spec.levels || 1, VK = spec.vk || 1;
+  console.time('model'); const G = spec.build().build(); console.timeEnd('model'); const nv = G.pos.length / 3, nt = G.idx.length / 3; console.log(nv, 'verts', nt, 'tris');
   const sh = (a) => { const o = new a.constructor(new SharedArrayBuffer(a.byteLength)); o.set(a); return o; }, f3 = () => new Float32Array(new SharedArrayBuffer(nv * 12)); const g = { pos: sh(G.pos), nor: sh(G.nor), idx: sh(G.idx), mat: sh(G.mat) };
   console.time('bvh'); const B = buildBVH(g.pos, g.idx); console.timeEnd('bvh');
   const adjS = new Uint32Array(new SharedArrayBuffer((nv + 1) * 4)), adj = new Uint32Array(new SharedArrayBuffer(nt * 12)); for (const i of G.idx) adjS[i + 1]++; for (let i = 0; i < nv; i++) adjS[i + 1] += adjS[i]; { const p = adjS.slice(); for (let i = 0; i < nt * 3; i++) adj[p[G.idx[i]]++] = (i / 3) | 0; }
-  const E0 = f3(), E = f3(), EN = f3(), D = f3(), F = new Uint8Array(new SharedArrayBuffer(nv)), A = new Float32Array(new SharedArrayBuffer(nv * 4)), next = new Int32Array(new SharedArrayBuffer(4)), H = new Uint8Array(new SharedArrayBuffer(nv));
+  const E0 = f3(), E = f3(), EL = f3(), AL = f3(), EN = f3(), D = f3(), F = new Uint8Array(new SharedArrayBuffer(nv)), A = new Float32Array(new SharedArrayBuffer(nv * 4)), next = new Int32Array(new SharedArrayBuffer(4)), H = new Uint8Array(new SharedArrayBuffer(nv));
+  for (let i = 0; i < nv; i++) AL.set(spec.albedo(G.mat[i], G.tint[i]), i * 3);
   // weld by position + normal so light is continuous across UV and material seams; also used to heal buried vertices
-  const N = Math.max(2, Math.min(12, os.cpus().length - 4)), W = Array.from({ length: N }, (_, i) => new Worker(fileURLToPath(import.meta.url), { workerData: { g, B, adjS, adj, E0, E, EN, F, D, A, H, next, seed: i * 7919 + 1 } }));
+  const N = Math.max(2, Math.min(12, os.cpus().length - 4)), W = Array.from({ length: N }, (_, i) => new Worker(fileURLToPath(import.meta.url), { workerData: { g, B, adjS, adj, E0, E, EL, AL, lamps, EN, F, D, A, H, next, seed: i * 7919 + 1 } }));
   const run = (m) => { next[0] = 0; return Promise.all(W.map(w => new Promise(r => { w.once('message', r); w.postMessage(m); }))); };
   const smooth = (X, it) => { const T = new Float32Array(nv * 3), C = new Float32Array(nv); for (let k = 0; k < it; k++) { T.fill(0); C.fill(0); for (let t = 0; t < nt * 3; t += 3) for (let e = 0; e < 3; e++) { const a = G.idx[t + e], b = G.idx[t + (e + 1) % 3]; for (const [p, q] of [[a, b], [b, a]]) if (!F[q]) { const w = 1; for (let d = 0; d < 3; d++) T[p * 3 + d] += X[q * 3 + d] * w; C[p] += w; } } for (let i = 0; i < nv; i++) { if (!C[i]) continue; const own = F[i] ? 0 : 0.62; for (let d = 0; d < 3; d++) X[i * 3 + d] = X[i * 3 + d] * own + T[i * 3 + d] / C[i] * (1 - own); if (F[i] && C[i]) F[i] = 0; } } };
   const seam = new Map(), gid = new Uint32Array(nv); for (let i = 0; i < nv; i++) { const q = (a, k, m) => Math.round(a[i * 3 + k] * m), k = `${q(G.pos, 0, 200)},${q(G.pos, 1, 200)},${q(G.pos, 2, 200)},${q(G.nor, 0, 6)},${q(G.nor, 1, 6)},${q(G.nor, 2, 6)}`; let g2 = seam.get(k); if (g2 === undefined) seam.set(k, g2 = seam.size); gid[i] = g2; }
   const stitch = (X, heal) => { const n = X.length / nv, S = new Float64Array(seam.size * n), C = new Uint32Array(seam.size); for (let i = 0; i < nv; i++) if (!F[i]) { C[gid[i]]++; for (let d = 0; d < n; d++) S[gid[i] * n + d] += X[i * n + d]; } for (let i = 0; i < nv; i++) { const c = C[gid[i]]; if (c) { for (let d = 0; d < n; d++) X[i * n + d] = S[gid[i] * n + d] / c; if (heal) F[i] = 0; } } };
   const mapOnly = process.argv.includes('--map');              // geometry unchanged: only rebuild the collision maps inside model.bin
-  console.time('bake'); if (!mapOnly) await run({ pass: 0 }); const R = mapOnly ? [] : quick ? [25, 25, 36] : [49, 64, 81, arg('rays', 196)];
-  for (let p = 0; p < R.length; p++) { await run({ pass: p + 1, rays: R[p] }); const n = F.reduce((a, c) => a + c, 0); for (let k = 0; k < (p === R.length - 1 ? 3 : 4); k++) { stitch(EN, true); smooth(EN, 1); } stitch(EN); if (p === R.length - 1) { stitch(D); stitch(A); } E.set(EN); console.log('pass', p + 1, 'buried', n); } console.timeEnd('bake'); W.forEach(w => w.terminate());
+  console.time('bake'); if (!mapOnly) { await run({ pass: 0 }); if (lamps.length) { stitch(EL); smooth(EL, 1); E.set(EL); } } const R = mapOnly ? [] : quick ? [25, 25, 36] : [49, 64, 81, arg('rays', 196)];
+  for (let p = 0; p < R.length; p++) { await run({ pass: p + 1, rays: R[p] }); const n = F.reduce((a, c) => a + c, 0); for (let k = 0; k < (p === R.length - 1 ? 3 : 4); k++) { stitch(EN, true); smooth(EN, 1); } stitch(EN); if (p === R.length - 1) { stitch(D); stitch(A); } for (let i = 0; i < nv * 3; i++) E[i] = EN[i] + EL[i]; console.log('pass', p + 1, 'buried', n); } console.timeEnd('bake'); W.forEach(w => w.terminate());
 
   // ── Collision ── 0.125 m bitmap: anything the mesh puts between knee and head height above the local floor
-  const CS = 0.125, x0 = -64, z0 = -32, W2 = Math.round(128 / CS), H2 = Math.round(128 / CS), solid = new Uint8Array(W2 * H2 / 8);
-  const fl = (x, z) => { let y = null; for (const f of FLOORS) if (x >= f[0] && x <= f[2] && z >= f[1] && z <= f[3]) y = f.length > 5 ? f[4] + (f[5] - f[4]) * (z - f[1]) / (f[3] - f[1]) : f[4]; return y; };
+  const CS = 0.125, x0 = -64, z0 = -32, W2 = Math.round(128 / CS), H2 = Math.round(128 / CS), solids = [];
+  for (let lv = 0; lv < levels; lv++) { const solid = new Uint8Array(W2 * H2 / 8); solids.push(solid);
+  const fl = (x, z) => { let y = null; for (const f of FLOORS) if (((f[6] || 0) === lv || f[6] === 2) && x >= f[0] && x <= f[2] && z >= f[1] && z <= f[3]) y = f.length > 5 ? f[4] + (f[5] - f[4]) * (z - f[1]) / (f[3] - f[1]) : f[4]; return y; };
   const flo = new Float32Array(W2 * H2).fill(-99); for (let j = 0; j < H2; j++) for (let i = 0; i < W2; i++) { const y = fl(x0 + (i + 0.5) * CS, z0 + (j + 0.5) * CS); if (y !== null) flo[j * W2 + i] = y; }
   // a step you can climb is not a wall: near an edge, judge height from the higher of the two floors
   const low = flo.slice(), RD = 8; for (let j = RD; j < H2 - RD; j++) for (let i = RD; i < W2 - RD; i++) { const y = low[j * W2 + i]; let m = y; for (let a = -RD; a <= RD; a++) for (let c = -RD; c <= RD; c++) { const q = low[(j + a) * W2 + i + c]; if (q > m && q - y < 0.65) m = q; } flo[j * W2 + i] = m; }
   for (let t = 0; t < nt; t++) { if (!G.solid[t]) continue; const P = [0, 1, 2].map(k => { const i = G.idx[t * 3 + k] * 3; return [G.pos[i], G.pos[i + 1], G.pos[i + 2]]; }), l = Math.max(Math.hypot(P[0][0] - P[1][0], P[0][1] - P[1][1], P[0][2] - P[1][2]), Math.hypot(P[1][0] - P[2][0], P[1][1] - P[2][1], P[1][2] - P[2][2]), Math.hypot(P[2][0] - P[0][0], P[2][1] - P[0][1], P[2][2] - P[0][2])), n = Math.ceil(l / 0.09);
-    for (let a = 0; a <= n; a++) for (let b = 0; b <= n - a; b++) { const u = a / n, v = b / n, w = 1 - u - v, x = P[0][0] * w + P[1][0] * u + P[2][0] * v, y = P[0][1] * w + P[1][1] * u + P[2][1] * v, z = P[0][2] * w + P[1][2] * u + P[2][2] * v, i = Math.floor((x - x0) / CS), j = Math.floor((z - z0) / CS); if (i < 0 || j < 0 || i >= W2 || j >= H2) continue; const f = flo[j * W2 + i]; if (y > f + 0.42 && y < f + 1.75) solid[(j * W2 + i) >> 3] |= 1 << ((j * W2 + i) & 7); } }
+    for (let a = 0; a <= n; a++) for (let b = 0; b <= n - a; b++) { const u = a / n, v = b / n, w = 1 - u - v, x = P[0][0] * w + P[1][0] * u + P[2][0] * v, y = P[0][1] * w + P[1][1] * u + P[2][1] * v, z = P[0][2] * w + P[1][2] * u + P[2][2] * v, i = Math.floor((x - x0) / CS), j = Math.floor((z - z0) / CS); if (i < 0 || j < 0 || i >= W2 || j >= H2) continue; const f = flo[j * W2 + i]; if (y > f + 0.42 && y < f + 1.75) solid[(j * W2 + i) >> 3] |= 1 << ((j * W2 + i) & 7); } } }
 
-  // ── Air ── 0.25 m voxels up to 7.5 m (one 32-bit column per cell) so the trailing camera can stay out of the stone
-  const VX = 0.25, VW = 512, vox = new Uint32Array(VW * VW);
+  // ── Air ── 0.25 m voxels, 8 m of height per 32-bit word (`vk` words a cell) so the trailing camera can stay out of the stone
+  const VX = 0.25, VW = 512, vox = new Uint32Array(VW * VW * VK);
   for (let t = 0; t < nt; t++) { if (!G.solid[t]) continue; const P = [0, 1, 2].map(k => { const i = G.idx[t * 3 + k] * 3; return [G.pos[i], G.pos[i + 1], G.pos[i + 2]]; }), len = (a, c) => Math.hypot(a[0] - c[0], a[1] - c[1], a[2] - c[2]), n = Math.ceil(Math.max(len(P[0], P[1]), len(P[1], P[2]), len(P[2], P[0])) / 0.18);
-    for (let a = 0; a <= n; a++) for (let b = 0; b <= n - a; b++) { const u = a / n, v = b / n, w = 1 - u - v, [x, y, z] = [0, 1, 2].map(d => P[0][d] * w + P[1][d] * u + P[2][d] * v), i = Math.floor((x - x0) / VX), j = Math.floor((z - z0) / VX), k = Math.floor((y + 0.5) / VX); if (i >= 0 && j >= 0 && i < VW && j < VW && k >= 0 && k < 32) vox[j * VW + i] |= 1 << k; } }
-  const maps = [solid, new Uint8Array(vox.buffer)], colHead = { cs: CS, x0, z0, w: W2, h: H2, vx: VX, vw: VW, vy: -0.5 };
-  if (mapOnly) { const { readFileSync } = await import('node:fs'), { gunzipSync } = await import('node:zlib'), f = fileURLToPath(new URL('../../public/mosques/jama-masjid/model.bin', import.meta.url)), M = gunzipSync(readFileSync(f)), hl = M.readUInt32LE(0), hd = JSON.parse(M.subarray(4, 4 + hl)), body = M.subarray(4 + hl, 4 + hl + hd.verts * 20 + hd.idx * 2); hd.floors = FLOORS; hd.col = colHead; const h2 = Buffer.from(JSON.stringify(hd)), l2 = Buffer.alloc(4); l2.writeUInt32LE(h2.length); const o = gzipSync(Buffer.concat([l2, h2, body, ...maps]), { level: 9 }); writeFileSync(f, o); console.log('maps rebuilt; model.bin', (o.length / 1e6).toFixed(2), 'MB'); process.exit(0); }
+    for (let a = 0; a <= n; a++) for (let b = 0; b <= n - a; b++) { const u = a / n, v = b / n, w = 1 - u - v, [x, y, z] = [0, 1, 2].map(d => P[0][d] * w + P[1][d] * u + P[2][d] * v), i = Math.floor((x - x0) / VX), j = Math.floor((z - z0) / VX), k = Math.floor((y + 0.5) / VX); if (i >= 0 && j >= 0 && i < VW && j < VW && k >= 0 && k < 32 * VK) vox[(j * VW + i) * VK + (k >> 5)] |= 1 << (k & 31); } }
+  // boxes the camera must stay out of though they are open to walk under (porch arches, canopies)
+  for (const [a, b, c, d, e, f] of spec.keepOut || []) for (let i = Math.floor((a - x0) / VX); i <= (d - x0) / VX; i++) for (let j = Math.floor((c - z0) / VX); j <= (f - z0) / VX; j++) for (let k = Math.floor((b + 0.5) / VX); k <= (e + 0.5) / VX; k++) vox[(j * VW + i) * VK + (k >> 5)] |= 1 << (k & 31);
+  const maps = [...solids, new Uint8Array(vox.buffer)], colHead = { levels, vk: VK, cs: CS, x0, z0, w: W2, h: H2, vx: VX, vw: VW, vy: -0.5 };
+  if (mapOnly) { const { readFileSync } = await import('node:fs'), { gunzipSync } = await import('node:zlib'), f = outDir + 'model.bin', M = gunzipSync(readFileSync(f)), hl = M.readUInt32LE(0), hd = JSON.parse(M.subarray(4, 4 + hl)), body = M.subarray(4 + hl, 4 + hl + hd.verts * 20 + hd.idx * 2); hd.floors = FLOORS; hd.col = colHead; const h2 = Buffer.from(JSON.stringify(hd)), l2 = Buffer.alloc(4); l2.writeUInt32LE(h2.length); const o = gzipSync(Buffer.concat([l2, h2, body, ...maps]), { level: 9 }); writeFileSync(f, o); console.log('maps rebuilt; model.bin', (o.length / 1e6).toFixed(2), 'MB'); process.exit(0); }
 
   // ── Pack ── 20 bytes a vertex, split into ~18 m chunks with 16-bit indices
   const oct = (x, y, z) => { const s = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1; let a = x / s, b = y / s; if (z < 0) { const t = (1 - Math.abs(b)) * (a >= 0 ? 1 : -1); b = (1 - Math.abs(a)) * (b >= 0 ? 1 : -1); a = t; } return [Math.round(a * 127), Math.round(b * 127)]; };
-  const cells = new Map(), key = (t) => { const i = G.idx[t * 3] * 3, x = G.pos[i], z = G.pos[i + 2], far = Math.abs(x) > 62 || z < -31 || z > 96; if (far) return 'f' + Math.floor((Math.atan2(x, z - 30) + Math.PI) / (Math.PI / 4)); return Math.floor((x + 9) / 18) + ',' + Math.floor(z / 18); };
+  const cells = new Map(), key = (t) => { const i = G.idx[t * 3] * 3, x = G.pos[i], z = G.pos[i + 2], far = spec.far(x, z); if (far) return 'f' + Math.floor((Math.atan2(x, z - 30) + Math.PI) / (Math.PI / 4)); return Math.floor((x + 9) / 18) + ',' + Math.floor(z / 18); };
   let gone = 0; for (let t = 0; t < nt; t++) { if (H[G.idx[t * 3]] && H[G.idx[t * 3 + 1]] && H[G.idx[t * 3 + 2]]) { gone++; continue; } const k = key(t); (cells.get(k) || cells.set(k, []).get(k)).push(t); }
   console.log('culled', gone, 'buried triangles'); const chunks = [], VB = [], IB = []; let vo = 0, io = 0;
   const flush = (map, ids, far) => { const n = map.size, buf = new DataView(new ArrayBuffer(n * 20)), S = far ? 24 : 400, mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9]; for (const i of map.keys()) for (let d = 0; d < 3; d++) { mn[d] = Math.min(mn[d], G.pos[i * 3 + d]); mx[d] = Math.max(mx[d], G.pos[i * 3 + d]); } const o = mn.map((v, d) => (v + mx[d]) / 2), sc = Math.max(...mx.map((v, d) => v - mn[d])) / 2 / 32760 || 1e-6;
@@ -118,5 +126,5 @@ if (!isMainThread) {
   const V = Buffer.concat(VB), P = Buffer.alloc(V.length); for (let k = 0; k < 20; k++) { let pr = 0; for (let i = 0; i < vo; i++) { const v = V[i * 20 + k]; P[k * vo + i] = (v - pr) & 255; pr = v; } }
   const I16 = new Uint16Array(io); { let q = 0; for (const a of IB) { let pr = 0; for (const v of a) { I16[q++] = (v - pr) & 65535; pr = v; } } } const Ib = new Uint8Array(io * 2); for (let i = 0; i < io; i++) { Ib[i] = I16[i] & 255; Ib[io + i] = I16[i] >> 8; }
   const head = Buffer.from(JSON.stringify({ verts: vo, idx: io, chunks, floors: FLOORS, col: colHead })), len = Buffer.alloc(4); len.writeUInt32LE(head.length);
-  const out = gzipSync(Buffer.concat([len, head, P, Ib, ...maps]), { level: 9 }), dir = fileURLToPath(new URL('../../public/mosques/jama-masjid/', import.meta.url)); mkdirSync(dir, { recursive: true }); writeFileSync(dir + 'model.bin', out); console.log('model.bin', (out.length / 1e6).toFixed(2), 'MB', chunks.length, 'chunks'); process.exit(0);
+  const out = gzipSync(Buffer.concat([len, head, P, Ib, ...maps]), { level: 9 }), dir = outDir; mkdirSync(dir, { recursive: true }); writeFileSync(dir + 'model.bin', out); console.log('model.bin', (out.length / 1e6).toFixed(2), 'MB', chunks.length, 'chunks'); process.exit(0);
 }
