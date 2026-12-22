@@ -3,6 +3,9 @@
 Thumbs.db
 desktop.ini
 
+# Claude Code (per-machine settings)
+.claude/settings.local.json
+
 # Editor
 .vscode/
 *.swp

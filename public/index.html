@@ -10,6 +10,12 @@
 <link rel="preload" as="script" href="three.min.js">
 <link rel="modulepreload" href="app/main.js">
 <link rel="modulepreload" href="app/core.js">
+<link rel="modulepreload" href="app/world/shading.js">
+<link rel="modulepreload" href="app/world/geometry.js">
+<link rel="modulepreload" href="app/world/hall.js">
+<link rel="modulepreload" href="app/world/pieces.js">
+<link rel="modulepreload" href="app/world/parts.js">
+<link rel="modulepreload" href="app/world/warm.js">
 <link rel="modulepreload" href="app/exhibits/alim-photographer.js">
 <link rel="modulepreload" href="app/exhibits/masjid-uncles.js">
 <link rel="modulepreload" href="app/exhibits/babajis-britain.js">
@@ -18,8 +24,6 @@
 <link rel="modulepreload" href="app/exhibits/vinyl-crate.js">
 <link rel="modulepreload" href="app/exhibits/crt-tv.js">
 <link rel="modulepreload" href="app/exhibits/mpc-2000.js">
-<link rel="preload" as="image" href="tile.webp" type="image/webp">
-<link rel="preload" as="image" href="orb_tex.webp" type="image/webp">
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body { background: #000; overflow: hidden; font-family: 'Georgia', serif; }
@@ -884,7 +888,7 @@
     background: linear-gradient(90deg, rgba(255,170,60,0.7), rgba(255,228,150,0.95));
     box-shadow: 0 0 10px rgba(255,180,60,0.45);
     transform: scaleX(0); transform-origin: left center;
-    animation: splash-fill 1.05s ease-in-out forwards;
+    animation: splash-fill 1.9s cubic-bezier(.25,.6,.35,1) forwards;
     will-change: transform;
   }
   @keyframes splash-fill { 0% { transform: scaleX(0); } 100% { transform: scaleX(1); } }

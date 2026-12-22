@@ -8,10 +8,10 @@
 import { core } from '../core.js';
 
 const {
-  THREE, scene, camera, isMobile, MAX_ANISO, floaters,
+  THREE, scene, camera, renderer, isMobile, MAX_ANISO, floaters,
   CRATE_DIST, OPEN_DUR, CLOSE_DUR,
   registerExhibit, keys,
-  initTex: _initTex, scheduleIdle: _scheduleIdle, texLoader: _texLoader,
+  initTex: _initTex,
   setFloaterVisible: _setFloaterVisible, restoreFloater: _restoreExhibitFloater,
   disposeObject3D: _disposeCrateObject, setTriggerFloater, beginExhibitDPR, endExhibitDPR,
   setCD, getCD, hidePrompt, renderFocusPrompt,
@@ -34,7 +34,6 @@ const CRATE_Y            = 1.1;   // crate group height off the floor
 const CRATE_WALL_THICK   = 0.13;
 const CRATE_BOTTOM_THICK = 0.12;
 const CRATE_DISC_R       = RECORD_SIZE * 0.46;
-const CRATE_WOOD_TILE    = 0.52;
 
 // ── state ──
 let crateOpen = false;            // absorbs open/close assignments; arbitration is via core's activeExhibit
@@ -142,8 +141,7 @@ const VINYL = {
     },
   }],
   blankTex:  null,
-  crateWoodV: null,
-  crateWoodH: null,
+  crateWood: null,   // { map, bump } hardwood grain
   _box: null,
   _built: false,
   _labelCanvas: null,   // dynamic front nameplate (brand + current record detail)
@@ -158,270 +156,6 @@ function _crateRand(seed) {
     s = (s * 1664525 + 1013904223) | 0;
     return (s >>> 0) / 4294967296;
   };
-}
-
-function _crateWoodRGB(rand, bias) {
-  const v = 0.68 + rand() * 0.2 + (bias || 0);
-  const r = Math.min(255, (38 + rand() * 34) * v);
-  const g = Math.min(255, (10 + rand() * 14) * v);
-  const b = Math.min(255, (5 + rand() * 9) * v);
-  return `rgb(${r | 0},${g | 0},${b | 0})`;
-}
-
-function _strokeCratePath(ctx, bctx, vertical, x, y, w, h, gx, gy, wob, phase, dark, rand, thickMul) {
-  const mul = thickMul || 1;
-  const alpha = dark ? 0.11 + rand() * 0.2 : 0.045 + rand() * 0.09;
-  ctx.strokeStyle = dark ? `rgba(10,2,1,${alpha})` : `rgba(112,38,20,${alpha})`;
-  ctx.lineWidth = (dark ? 0.7 + rand() * 1.6 : 0.35 + rand() * 0.85) * mul;
-  ctx.beginPath();
-  if (vertical) {
-    ctx.moveTo(gx, y + 1);
-    for (let py = y + 1; py < y + h - 1; py += 4 + rand() * 5) {
-      ctx.lineTo(gx + Math.sin(py * 0.075 + phase) * wob, py);
-    }
-  } else {
-    ctx.moveTo(x + 1, gy);
-    for (let px = x + 1; px < x + w - 1; px += 4 + rand() * 5) {
-      ctx.lineTo(px, gy + Math.sin(px * 0.075 + phase) * wob);
-    }
-  }
-  ctx.stroke();
-  if (bctx) {
-    bctx.strokeStyle = dark ? `rgba(0,0,0,${0.09 + rand() * 0.14})` : `rgba(55,55,55,${0.03 + rand() * 0.04})`;
-    bctx.lineWidth = ctx.lineWidth;
-    bctx.beginPath();
-    if (vertical) {
-      bctx.moveTo(gx, y + 1);
-      for (let py = y + 1; py < y + h - 1; py += 4 + rand() * 5) {
-        bctx.lineTo(gx + Math.sin(py * 0.075 + phase) * wob, py);
-      }
-    } else {
-      bctx.moveTo(x + 1, gy);
-      for (let px = x + 1; px < x + w - 1; px += 4 + rand() * 5) {
-        bctx.lineTo(px, gy + Math.sin(px * 0.075 + phase) * wob);
-      }
-    }
-    bctx.stroke();
-  }
-}
-
-function _drawCrateGrain(ctx, bctx, x, y, w, h, vertical, rand) {
-  const fineN = Math.max(30, Math.floor((vertical ? w : h) * 3.6));
-  for (let i = 0; i < fineN; i++) {
-    const dark = rand() > 0.38;
-    const wob = 1.4 + rand() * 2.8;
-    const phase = rand() * Math.PI * 2;
-    if (vertical) {
-      const gx = x + 2 + rand() * (w - 4);
-      _strokeCratePath(ctx, bctx, vertical, x, y, w, h, gx, 0, wob, phase, dark, rand);
-    } else {
-      const gy = y + 2 + rand() * (h - 4);
-      _strokeCratePath(ctx, bctx, vertical, x, y, w, h, 0, gy, wob, phase, dark, rand);
-    }
-  }
-  const broadN = Math.max(7, Math.floor(fineN * 0.2));
-  for (let i = 0; i < broadN; i++) {
-    const dark = rand() > 0.25;
-    const wob = 3.5 + rand() * 6;
-    const phase = rand() * Math.PI * 2;
-    if (vertical) {
-      const gx = x + 4 + rand() * (w - 8);
-      _strokeCratePath(ctx, bctx, vertical, x, y, w, h, gx, 0, wob, phase, dark, rand, 2.4);
-    } else {
-      const gy = y + 4 + rand() * (h - 8);
-      _strokeCratePath(ctx, bctx, vertical, x, y, w, h, 0, gy, wob, phase, dark, rand, 2.4);
-    }
-  }
-}
-
-function _drawCrateKnot(ctx, bctx, cx, cy, r, rand) {
-  ctx.fillStyle = `rgba(8,2,1,${0.45 + rand() * 0.28})`;
-  ctx.beginPath();
-  ctx.ellipse(cx, cy, r * 1.15, r * 0.92, rand() * 0.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = `rgba(28,8,4,${0.3 + rand() * 0.16})`;
-  for (let ring = 1; ring <= 4; ring++) {
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, r * ring * 0.3, r * ring * 0.24, rand() * 0.35, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  if (bctx) {
-    bctx.fillStyle = 'rgba(0,0,0,0.48)';
-    bctx.beginPath();
-    bctx.ellipse(cx, cy, r * 1.15, r * 0.92, 0, 0, Math.PI * 2);
-    bctx.fill();
-  }
-}
-
-function _drawCrateNail(ctx, bctx, nx, ny) {
-  ctx.fillStyle = 'rgba(0,0,0,0.5)';
-  ctx.beginPath(); ctx.arc(nx, ny, 2.4, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = 'rgba(255,235,200,0.1)';
-  ctx.beginPath(); ctx.arc(nx - 0.7, ny - 0.7, 0.75, 0, Math.PI * 2); ctx.fill();
-  if (bctx) {
-    bctx.fillStyle = 'rgba(0,0,0,0.22)';
-    bctx.beginPath(); bctx.arc(nx, ny, 2.4, 0, Math.PI * 2); bctx.fill();
-  }
-}
-
-function _drawCrateGap(ctx, bctx, x, y, w, h) {
-  ctx.fillStyle = 'rgba(0,0,0,0.72)';
-  ctx.fillRect(x, y, w, h);
-  bctx.fillStyle = '#121212';
-  bctx.fillRect(x, y, w, h);
-}
-
-function _drawCratePlank(ctx, bctx, x, y, w, h, vertical, rand) {
-  ctx.fillStyle = _crateWoodRGB(rand, 0);
-  ctx.fillRect(x, y, w, h);
-  bctx.fillStyle = '#484848';
-  bctx.fillRect(x, y, w, h);
-
-  const bodyGrad = vertical
-    ? (() => {
-        const g = ctx.createLinearGradient(x, y, x + w, y);
-        g.addColorStop(0, 'rgba(0,0,0,0.18)');
-        g.addColorStop(0.5, 'rgba(90,28,14,0.08)');
-        g.addColorStop(1, 'rgba(0,0,0,0.2)');
-        return g;
-      })()
-    : (() => {
-        const g = ctx.createLinearGradient(x, y, x, y + h);
-        g.addColorStop(0, 'rgba(0,0,0,0.16)');
-        g.addColorStop(0.5, 'rgba(90,28,14,0.07)');
-        g.addColorStop(1, 'rgba(0,0,0,0.18)');
-        return g;
-      })();
-  ctx.fillStyle = bodyGrad;
-  ctx.fillRect(x, y, w, h);
-
-  const fade = vertical
-    ? (sy => {
-        const g = ctx.createLinearGradient(0, sy, 0, sy + h);
-        g.addColorStop(0, 'rgba(0,0,0,0.38)');
-        g.addColorStop(0.08, 'rgba(0,0,0,0)');
-        g.addColorStop(0.92, 'rgba(0,0,0,0)');
-        g.addColorStop(1, 'rgba(0,0,0,0.38)');
-        return g;
-      })(y)
-    : (sx => {
-        const g = ctx.createLinearGradient(sx, 0, sx + w, 0);
-        g.addColorStop(0, 'rgba(0,0,0,0.32)');
-        g.addColorStop(0.06, 'rgba(0,0,0,0)');
-        g.addColorStop(0.94, 'rgba(0,0,0,0)');
-        g.addColorStop(1, 'rgba(0,0,0,0.32)');
-        return g;
-      })(x);
-  ctx.fillStyle = fade;
-  ctx.fillRect(x, y, w, h);
-
-  _drawCrateGrain(ctx, bctx, x, y, w, h, vertical, rand);
-  if (rand() > 0.55) {
-    _drawCrateKnot(ctx, bctx, x + w * (0.25 + rand() * 0.5), y + h * (0.2 + rand() * 0.6), 5 + rand() * 10, rand);
-  }
-}
-
-// Procedural mahogany crate panels. `orient`: 'v' = vertical slats (walls), 'h' = floor boards.
-function makeCrateWoodTextures(orient) {
-  const S = 512;
-  const vertical = orient === 'v';
-  const cv = document.createElement('canvas');
-  const bcv = document.createElement('canvas');
-  cv.width = cv.height = bcv.width = bcv.height = S;
-  const ctx = cv.getContext('2d');
-  const bctx = bcv.getContext('2d');
-  const rand = _crateRand(vertical ? 90210 : 42173);
-
-  ctx.fillStyle = '#120604';
-  ctx.fillRect(0, 0, S, S);
-  bctx.fillStyle = '#2e2e2e';
-  bctx.fillRect(0, 0, S, S);
-
-  const gap = 6;
-  const frame = Math.round(S * (vertical ? 0.075 : 0.08));
-
-  if (vertical) {
-    const frameCol = _crateWoodRGB(rand, -0.18);
-    ctx.fillStyle = frameCol;
-    ctx.fillRect(0, 0, S, frame);
-    ctx.fillRect(0, S - frame, S, frame);
-    ctx.fillRect(0, 0, frame, S);
-    ctx.fillRect(S - frame, 0, frame, S);
-    bctx.fillStyle = '#3a3a3a';
-    bctx.fillRect(0, 0, S, frame);
-    bctx.fillRect(0, S - frame, S, frame);
-    bctx.fillRect(0, 0, frame, S);
-    bctx.fillRect(S - frame, 0, frame, S);
-    _drawCrateGrain(ctx, bctx, 0, 0, S, frame, false, rand);
-    _drawCrateGrain(ctx, bctx, 0, S - frame, S, frame, false, rand);
-
-    const slatN = 6;
-    const innerX = frame + 2;
-    const innerW = S - frame * 2 - 4;
-    const slatW = Math.floor((innerW - gap * (slatN - 1)) / slatN);
-    const slatY = frame + 3;
-    const slatH = S - frame * 2 - 6;
-    for (let i = 0; i < slatN; i++) {
-      const sx = innerX + i * (slatW + gap);
-      _drawCratePlank(ctx, bctx, sx, slatY, slatW, slatH, true, rand);
-      if (i < slatN - 1) _drawCrateGap(ctx, bctx, sx + slatW, slatY - 2, gap, slatH + 4);
-      if (i % 2 === 0) _drawCrateNail(ctx, bctx, sx + slatW * 0.5, slatY + 10);
-      if (i % 2 === 1) _drawCrateNail(ctx, bctx, sx + slatW * 0.5, slatY + slatH - 10);
-    }
-    _drawCrateNail(ctx, bctx, frame * 0.5, frame * 0.55);
-    _drawCrateNail(ctx, bctx, S - frame * 0.5, frame * 0.55);
-    _drawCrateNail(ctx, bctx, frame * 0.5, S - frame * 0.55);
-    _drawCrateNail(ctx, bctx, S - frame * 0.5, S - frame * 0.55);
-  } else {
-    const plankN = 5;
-    const plankH = Math.floor((S - gap * (plankN - 1) - 16) / plankN);
-    let py = 8;
-    for (let i = 0; i < plankN; i++) {
-      _drawCratePlank(ctx, bctx, 6, py, S - 12, plankH, false, rand);
-      if (i < plankN - 1) _drawCrateGap(ctx, bctx, 4, py + plankH, S - 8, gap);
-      if (i % 2 === 0) {
-        _drawCrateNail(ctx, bctx, 18, py + plankH * 0.35);
-        _drawCrateNail(ctx, bctx, S - 18, py + plankH * 0.35);
-      }
-      py += plankH + gap;
-    }
-    ctx.fillStyle = 'rgba(0,0,0,0.18)';
-    ctx.fillRect(0, 0, S, 10);
-    ctx.fillRect(0, S - 10, S, 10);
-  }
-
-  // Dark wear marks in the grain.
-  for (let s = 0; s < 12; s++) {
-    const sx = rand() * S;
-    const sy = rand() * S;
-    const sw = 24 + rand() * 70;
-    ctx.strokeStyle = `rgba(0,0,0,${0.06 + rand() * 0.1})`;
-    ctx.lineWidth = 1 + rand() * 1.5;
-    ctx.beginPath();
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(sx + sw * (0.4 + rand()), sy + (rand() - 0.5) * 10);
-    ctx.stroke();
-  }
-
-  const glaze = ctx.createLinearGradient(0, 0, S, S);
-  glaze.addColorStop(0, 'rgba(72,16,8,0.16)');
-  glaze.addColorStop(0.45, 'rgba(0,0,0,0)');
-  glaze.addColorStop(1, 'rgba(40,8,4,0.22)');
-  ctx.fillStyle = glaze;
-  ctx.fillRect(0, 0, S, S);
-
-  const vig = ctx.createRadialGradient(S / 2, S / 2, S * 0.12, S / 2, S / 2, S * 0.8);
-  vig.addColorStop(0, 'rgba(0,0,0,0)');
-  vig.addColorStop(1, 'rgba(0,0,0,0.34)');
-  ctx.fillStyle = vig;
-  ctx.fillRect(0, 0, S, S);
-
-  const map = new THREE.CanvasTexture(cv);
-  const bumpMap = new THREE.CanvasTexture(bcv);
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
-  return { map, bumpMap };
 }
 
 // Plain dark sleeve face for blank records.
@@ -679,7 +413,7 @@ function makeVinylDiscTex(info) {
 }
 
 function _loadRecordTex(path) {
-  const tex = _texLoader.load(path, function(t) {
+  const tex = core.loadPhotoTex(path, function(t) {
     const aspect = t.image.width / t.image.height;
     if (aspect > 1) {
       tex.repeat.set(1 / aspect, 1);
@@ -688,7 +422,7 @@ function _loadRecordTex(path) {
       tex.repeat.set(1, aspect);
       tex.offset.set(0, 0.5 * (1 - aspect));
     }
-    tex.needsUpdate = true;
+    _initTex(tex);
   });
   tex.minFilter = THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
@@ -707,31 +441,24 @@ function _ensureVinylSteps() {
   });
   _vinylSteps = [
     () => { VINYL.blankTex = makeVinylBlankSleeveTex(); _initTex(VINYL.blankTex); },
-    () => { VINYL.crateWoodV = makeCrateWoodTextures('v'); _initTex(VINYL.crateWoodV.map); _initTex(VINYL.crateWoodV.bumpMap); },
-    () => { VINYL.crateWoodH = makeCrateWoodTextures('h'); _initTex(VINYL.crateWoodH.map); _initTex(VINYL.crateWoodH.bumpMap); },
+    () => { VINYL.crateWood = core.parts.woodGrain(311, '#170f0a', '#3f291a', '#674932'); _initTex(VINYL.crateWood.map); _initTex(VINYL.crateWood.bump); },
     ...recSteps,
-    () => {
-      VINYL._box = _buildCrateBox();
-      VINYL._box.userData.boxMats.forEach(m => { _initTex(m.map); _initTex(m.bumpMap); });
-    },
+    () => { core.parts.studioEnv(renderer); },
+    core.sculpt(_buildCrateBox, m => { VINYL._box = m; }),
+    () => { core.warm([VINYL._box, _buildCrateRecord(VINYL.records[0])]); },
   ];
   return _vinylSteps;
 }
 
-function _buildVinylAssets() {
-  if (VINYL._built) return;
+// Advance the build by one step; true while work remains (see core.registerPrebuild).
+function _vinylBuildStep() {
+  if (VINYL._built) return false;
   const steps = _ensureVinylSteps();
-  while (_vinylStepIdx < steps.length) steps[_vinylStepIdx++]();
-  VINYL._built = true;
+  if (steps[_vinylStepIdx]() !== true) _vinylStepIdx++;      // true = this step has more to do
+  if (_vinylStepIdx >= steps.length) VINYL._built = true;
+  return !VINYL._built;
 }
-
-function _preloadVinylAssets() {
-  if (VINYL._built) return;
-  const steps = _ensureVinylSteps();
-  if (_vinylStepIdx < steps.length) steps[_vinylStepIdx++]();
-  if (_vinylStepIdx >= steps.length) { VINYL._built = true; return; }
-  _scheduleIdle(_preloadVinylAssets);
-}
+function _buildVinylAssets() { while (_vinylBuildStep()); }   // open-time fallback
 
 function _dismissCrate() {
   if (!cratePhase || cratePhase === 'closing') return;
@@ -744,85 +471,87 @@ function _dismissCrate() {
   _restoreExhibitFloater();
 }
 
-function _crateFaceMat(faceW, faceH, horizontal) {
-  const src = horizontal ? VINYL.crateWoodH : VINYL.crateWoodV;
-  const map = src.map.clone();
-  const bumpMap = src.bumpMap.clone();
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
-  map.repeat.set(Math.max(1, faceW / CRATE_WOOD_TILE), Math.max(1, faceH / CRATE_WOOD_TILE));
-  bumpMap.repeat.copy(map.repeat);
-  return new THREE.MeshStandardMaterial({
-    map, bumpMap, bumpScale: 0.052,
-    roughness: 0.83, metalness: 0.015,
-    color: 0x6e3020,
-    side: THREE.DoubleSide,
-  });
+// ── Finger-jointed board ── grain and length along X, thickness along Z. `tabs` > 0 leaves the
+// middle third of each end standing proud by that much; < 0 cuts it back to receive the mate.
+// `grip` cuts a rounded hand-hold.
+function _crateBoard(L, h, t, tabs, grip) {
+  const b = 0.007, w = L / 2 - b, y = h / 2 - b, f = h / 6 + (tabs > 0 ? -b : tabs < 0 ? b * 0.4 : 0), k = tabs, s = new THREE.Shape();
+  s.moveTo(-w, -y); s.lineTo(w, -y);
+  if (k) { s.lineTo(w, -f); s.lineTo(w + k, -f); s.lineTo(w + k, f); s.lineTo(w, f); }
+  s.lineTo(w, y); s.lineTo(-w, y);
+  if (k) { s.lineTo(-w, f); s.lineTo(-w - k, f); s.lineTo(-w - k, -f); s.lineTo(-w, -f); }
+  s.lineTo(-w, -y);
+  if (grip) {
+    const g = new THREE.Path(), r = h * 0.17, a = L * 0.15;
+    g.absarc(a, 0, r, -Math.PI / 2, Math.PI / 2, false); g.absarc(-a, 0, r, Math.PI / 2, Math.PI * 1.5, false); g.lineTo(a, -r);
+    s.holes.push(g);
+  }
+  const geo = new THREE.ExtrudeGeometry(s, { depth: t - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 2, curveSegments: 14 });
+  geo.translate(0, 0, -(t - 2 * b) / 2);
+  return geo;
 }
 
-function _buildCrateBox() {
-  const g = new THREE.Group();
+// A generator: each yield is a point where the build may pause for the next frame.
+function* _buildCrateBox() {
+  const { Kit, loft, boxUV, roundedBox, frameMoulding, screwHead, studioEnv, paint } = core.parts;
+  const g = new THREE.Group(), env = studioEnv(renderer);
   const innerW = RECORD_SIZE + 0.57;
   const depth  = RECORD_SIZE * 0.714;
-  const tall   = RECORD_SIZE * 0.72;   // back/side wall height
+  const tall   = RECORD_SIZE * 0.72;
   const front  = RECORD_SIZE * 0.4;    // shorter front wall so records stay visible
-  const T  = CRATE_WALL_THICK;
+  const T  = CRATE_WALL_THICK * 0.8;
   const BT = CRATE_BOTTOM_THICK;
-  const outerW = innerW + T * 2;
-  const outerD = depth + T * 2;
+  const outerW = innerW + T * 2, outerD = depth + T * 2;
   const floorY = -tall / 2;
-  const corner = T * 1.15;
+  const ROWS = 4, GAP = 0.045, pitch = front / 2, bh = pitch - GAP;   // front wall is two boards, the rest four
 
-  const bottomMat = _crateFaceMat(outerW, outerD, true);
-  const backMat   = _crateFaceMat(outerW, tall, false);
-  const frontMat  = _crateFaceMat(outerW, front, false);
-  const sideMat   = _crateFaceMat(depth, tall, false);
-  const railMat   = _crateFaceMat(outerW, T, false);
-  const cornerMat = _crateFaceMat(corner, tall, false);
-
-  const bottom = new THREE.Mesh(new THREE.BoxGeometry(outerW, BT, outerD), bottomMat);
-  bottom.position.y = floorY - BT / 2;
-  g.add(bottom);
-
-  const back = new THREE.Mesh(new THREE.BoxGeometry(outerW, tall, T), backMat);
-  back.position.set(0, 0, -depth / 2 - T / 2);
-  g.add(back);
-
-  const frontW = new THREE.Mesh(new THREE.BoxGeometry(outerW, front, T), frontMat);
-  frontW.position.set(0, floorY + front / 2, depth / 2 + T / 2);
-  g.add(frontW);
-
-  const left = new THREE.Mesh(new THREE.BoxGeometry(T, tall, depth), sideMat);
-  left.position.set(-innerW / 2 - T / 2, 0, 0);
-  g.add(left);
-  const right = new THREE.Mesh(new THREE.BoxGeometry(T, tall, depth), sideMat);
-  right.position.set(innerW / 2 + T / 2, 0, 0);
-  g.add(right);
-
-  // Top rails — thicker lip along the upper edge of each wall panel.
-  const backRail = new THREE.Mesh(new THREE.BoxGeometry(outerW, T, T), railMat);
-  backRail.position.set(0, tall / 2 + T / 2, -depth / 2 - T / 2);
-  g.add(backRail);
-
-  const sideRailGeo = new THREE.BoxGeometry(T, T, depth + T * 2);
-  const leftRail = new THREE.Mesh(sideRailGeo, railMat);
-  leftRail.position.set(-innerW / 2 - T / 2, tall / 2 + T / 2, 0);
-  g.add(leftRail);
-  const rightRail = new THREE.Mesh(sideRailGeo, railMat);
-  rightRail.position.set(innerW / 2 + T / 2, tall / 2 + T / 2, 0);
-  g.add(rightRail);
-
-  const frontRail = new THREE.Mesh(new THREE.BoxGeometry(outerW, T, T), railMat);
-  frontRail.position.set(0, floorY + front + T / 2, depth / 2 + T / 2);
-  g.add(frontRail);
-
-  // Corner posts tie the frame together and sell the plank depth at every edge.
-  [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([sx, sz]) => {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(corner, tall, corner), cornerMat);
-    post.position.set(sx * (innerW / 2 + T / 2), 0, sz * (depth / 2 + T / 2));
-    g.add(post);
+  // ── Materials ── oiled hardwood (one grain texture; every board gets its own patch of it and
+  // its own tint) and aged brass.
+  const wood = new THREE.MeshStandardMaterial({
+    color: 0x6a5a52, vertexColors: true, map: VINYL.crateWood.map, bumpMap: VINYL.crateWood.bump, bumpScale: 0.0015,
+    roughness: 0.68, metalness: 0.0, envMap: env, envMapIntensity: 3.2,
   });
+  const brass = paint(renderer, 0.30, 0.9, 1.5), dark = paint(renderer, 0.9, 0, 0.5);
+  const kit = new Kit(), rand = _crateRand(4177), BRASS = 0xa8854e;
+  const tint = () => { const k = 0.78 + rand() * 0.22; return (255 * k | 0) << 16 | (250 * k | 0) << 8 | (244 * k | 0); };
+  const plank = (geo, x, y, z, ry = 0, rx = 0) => {
+    boxUV(geo, 0.38, () => true);                        // grain along the board
+    const uv = geo.attributes.uv, du = rand(), dv = rand();
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) + du, uv.getY(i) + dv);
+    kit.add('wood', geo, tint(), x, y, z, rx, ry);
+  };
+  const screw = (x, y, z, ry, ix) => {
+    kit.add('brass', screwHead(0.020), BRASS, x, y, z, Math.PI / 2 * (ry === 0 ? 1 : 0), 0, ry ? -ry : 0);
+    kit.add('dark', new THREE.BoxGeometry(ry ? 0.003 : 0.030, ry ? 0.030 : 0.004, ry ? 0.004 : 0.003), 0x0a0705, x + (ry ? Math.sign(ry) * 0.0133 : 0), y, z + (ry ? 0 : 0.0133), ry ? ix : 0, 0, ry ? 0 : ix);
+  };
 
+  // ── Walls ── boards with a finger gap between them, joined through at every corner.
+  const hx = innerW / 2 + T / 2, hz = depth / 2 + T / 2;
+  for (let r = 0; r < ROWS; r++) {
+    yield;
+    const y = floorY + bh / 2 + r * pitch;
+    plank(_crateBoard(outerW, bh, T, -T), 0, y, -hz);
+    if (r < 2) plank(_crateBoard(outerW, bh, T, -T), 0, y, hz);
+    [-1, 1].forEach(k => {
+      if (r < 2) plank(_crateBoard(depth, bh, T, T), k * hx, y, 0, Math.PI / 2);
+      else plank(_crateBoard(outerD - T + 0.004, bh, T, 0, r === ROWS - 1), k * hx, y, T / 2, Math.PI / 2);   // free front end above the low wall
+      [-0.12, 0.12].forEach(o => [-1, 1].forEach(e => screw(k * (outerW / 2 - 0.004), y + o, e * (depth / 2 - 0.06), k * Math.PI / 2, rand() * 3)));
+    });
+    if (r < 2) [-1, 1].forEach(e => [-0.12, 0.12].forEach(o => screw(e * (innerW / 2 - 0.06), y + o, outerD / 2 - 0.004, 0, rand() * 3)));
+  }
+  yield;
+  // Corner posts inside, tying the boards together through the gaps.
+  const topY = floorY + ROWS * pitch - GAP;
+  [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b]) => {
+    const h = topY - floorY - 0.05, p = roundedBox(h, 0.11, 0.11, 0.018);
+    boxUV(p, 0.38, () => true);
+    kit.add('wood', p, 0xb9b2a8, a * (innerW / 2 - 0.056), floorY + h / 2, b * (depth / 2 - 0.056), 0, 0, Math.PI / 2);
+  });
+  // Floor boards on two runners.
+  for (let i = 0; i < 5; i++) plank(roundedBox(outerW - 0.02, BT * 0.6, outerD / 5 - 0.03, 0.012), 0, floorY - BT * 0.3 - 0.004, (i - 2) * outerD / 5);
+  [-1, 1].forEach(k => plank(roundedBox(outerD - 0.10, BT * 0.75, 0.20, 0.02), k * innerW * 0.36, floorY - BT * 0.98, 0, Math.PI / 2));
+
+  yield;
   // Dynamic gold nameplate on the front wall — repainted per record by _drawGoldLabel.
   const labelCv = document.createElement('canvas');
   labelCv.width = LABEL_W; labelCv.height = LABEL_H;
@@ -832,35 +561,23 @@ function _buildCrateBox() {
   goldTex.anisotropy = MAX_ANISO;
   VINYL._labelTex = goldTex;
   _drawGoldLabel(VINYL.records[0]);   // initial paint (first record)
-  // Plate sized to nearly fill the front wall; aspect matches the LABEL_W×LABEL_H canvas.
-  const plateH = front * 0.95;
-  const plateW = plateH * (LABEL_W / LABEL_H);
-  const plateThick = 0.03;
-  // The plaque is EMISSIVE-DOMINANT so it reads the same no matter how close the
-  // player's orb lights get: the gold canvas is shown via the emissive map (self-lit),
-  // while the lit diffuse is multiplied near-black (color 0x140d04) and the surface is
-  // non-metallic + rough so the orb's point lights can't blow it out to cream. The
-  // near-black engraved letters emit almost nothing, so they stay dark on glowing gold.
+  // Plaque: canvas face in a bevelled brass bezel, held by four pins. It is EMISSIVE-DOMINANT so it
+  // reads the same no matter how close the player's orb lights get: the canvas is shown via the
+  // emissive map (self-lit) while the lit diffuse is near-black, so the orb can't blow it out.
+  const plateH = front * 0.72, plateW = plateH * (LABEL_W / LABEL_H);
   const goldMat = new THREE.MeshStandardMaterial({
-    map: goldTex, color: 0x140d04,
-    emissive: 0xffffff, emissiveMap: goldTex, emissiveIntensity: 0.85,
-    metalness: 0.0, roughness: 0.65,
+    color: 0x080502, emissive: 0xffffff, emissiveMap: goldTex, emissiveIntensity: 0.60,
+    metalness: 0.0, roughness: 0.95,
   });
-  const edgeGoldMat = new THREE.MeshStandardMaterial({
-    color: 0x2a1d08, emissive: 0x6e5212, emissiveIntensity: 0.35,
-    metalness: 0.0, roughness: 0.6,
-  });
-  const plateGeo = new THREE.BoxGeometry(plateW, plateH, plateThick);
-  // BoxGeometry face order: +x,-x,+y,-y,+z,-z — gold face is +z (toward viewer).
-  const plate = new THREE.Mesh(plateGeo, [
-    edgeGoldMat, edgeGoldMat, edgeGoldMat, edgeGoldMat, goldMat, edgeGoldMat,
-  ]);
-  plate.position.set(0, floorY + front / 2, depth / 2 + T + plateThick / 2);
+  const py = floorY + front / 2 - GAP / 2, pz = outerD / 2;
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(plateW, plateH), goldMat);
+  plate.position.set(0, py, pz + 0.016);
   g.add(plate);
+  kit.add('brass', roundedBox(plateW + 0.05, plateH + 0.05, 0.014, 0.004), BRASS, 0, py, pz + 0.006);
+  kit.add('brass', frameMoulding(plateW, plateH, [[0.038, 0], [0.036, 0.020], [0.026, 0.027], [0.010, 0.023], [0, 0.012]]), BRASS, 0, py, pz + 0.005);
+  [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b]) => kit.add('brass', screwHead(0.016), 0xc4a468, a * (plateW / 2 - 0.045), py + b * (plateH / 2 - 0.045), pz + 0.016, Math.PI / 2));
 
-  g.userData.parts = [bottom, back, frontW, left, right, backRail, leftRail, rightRail, frontRail];
-  g.userData.boxMats = [bottomMat, backMat, frontMat, sideMat, railMat, cornerMat, goldMat, edgeGoldMat];
-  g.userData.plateGeo = plateGeo;
+  kit.into(g, { wood, brass, dark });
   return g;
 }
 
@@ -1021,7 +738,6 @@ function _openCrate(px, pz, openYaw) {
   // The crate box never changes, so build it once and reuse it across opens —
   // this avoids re-cloning 12 wood textures and rebuilding ~17 geometries every
   // launch. _closeCrate() detaches it before disposal so it survives.
-  if (!VINYL._box) VINYL._box = _buildCrateBox();
   const box = VINYL._box;
   crateGroup.add(box);
   crateGroup.userData.box = box;
@@ -1342,7 +1058,8 @@ registerExhibit({
   isActive: () => !!cratePhase,
   dismiss: () => _dismissCrate(),
   locksMovement: () => crateFocusPhase === 'focusing' || crateFocusPhase === 'focused',
-  dimsRoom:      () => crateFocusPhase === 'focusing' || crateFocusPhase === 'focused',
+  // Full dim behind a focused record; a partial one while browsing, so the orb doesn't bleach the wood.
+  dimsRoom:      () => (crateFocusPhase === 'focusing' || crateFocusPhase === 'focused') ? 1 : (cratePhase === 'opening' || cratePhase === 'browsing') ? 0.3 : 0,
   wantsHint:     () => !!_getAimedCrateDisc(),
   update(ctx) {
     const crateAimedDisc = _getAimedCrateDisc();
@@ -1421,8 +1138,5 @@ registerExhibit({
   },
 });
 
-// Warm the crate's procedural textures + box on approach so the first open is instant. Attached
-// as the floater's _preload hook (like the CRT and MPC) instead of firing at module-eval: the
-// core only runs _preload once the room is revealed, so the crate's heavy wood/record texture
-// builds + GPU uploads stay out of the loading/tutorial window where they used to stutter startup.
-if (floaters[VINYL.floaterIdx]) floaters[VINYL.floaterIdx]._preload = _preloadVinylAssets;
+// Built behind the splash, or at idle / on approach if it didn't fit. _openCrate finishes it if opened early.
+core.registerPrebuild(VINYL.floaterIdx, _vinylBuildStep);

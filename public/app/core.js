@@ -1,143 +1,16 @@
+import { U, makeBeamMaterial } from './world/shading.js';
+import { buildHall, WALL_AXIS, WALL_DIAG } from './world/hall.js';
+import { pieceGeometry, makeGemMaterial, makeBrassMaterial, slimRing, buildOrb } from './world/pieces.js';
+import { frameMoulding } from './world/geometry.js';
+import * as parts from './world/parts.js';
+import { createWarmer } from './world/warm.js';
+
 // Boot timestamp (≈ page parse) — start() holds the splash to a minimum on-screen time from here.
 const _bootT0 = performance.now();
 
 // ══════════════════════════════════════════
 //  PROCEDURAL TEXTURES
 // ══════════════════════════════════════════
-
-
-
-function makeOrbTexture() {
-  // Upload to the GPU as soon as it decodes (via _initTex) instead of on the first frame that
-  // renders the orb — removes a one-time texture-upload hitch right as the scene reveals.
-  const tex = new THREE.TextureLoader().load('orb_tex.webp', t => _initTex(t));
-  return tex;
-}
-
-// Generates a distinct procedural emissive pattern for each floater type
-function makeFloaterTex(type) {
-  // 64px (was 128): these are emissive maps on small, distant geometric objects — 64² is
-  // visually indistinguishable but ~4× cheaper to generate (the crystal/marble/static/cells
-  // generators are O(S²)), so each build fits inside one idle slice and never busts a frame
-  // budget when it runs during the early roam.
-  const S = 64, cv = document.createElement('canvas');
-  cv.width = cv.height = S;
-  const ctx = cv.getContext('2d');
-  ctx.fillStyle = '#000'; ctx.fillRect(0,0,S,S);
-  if (type === 'crystal') {
-    // Voronoi cell-edge glow — crystalline facets
-    const pts = Array.from({length:14}, () => [Math.random()*S, Math.random()*S]);
-    for (let x=0; x<S; x++) for (let y=0; y<S; y++) {
-      let d1=1e9, d2=1e9;
-      for (const p of pts){const d=Math.hypot(x-p[0],y-p[1]);if(d<d1){d2=d1;d1=d;}else if(d<d2)d2=d;}
-      const e=d2-d1; if(e<2.2){const a=Math.pow((2.2-e)/2.2,1.8)*0.88;ctx.fillStyle=`rgba(255,255,255,${a})`;ctx.fillRect(x,y,1,1);}
-    }
-  } else if (type === 'circuit') {
-    // Orthogonal circuit trace lines + nodes
-    ctx.strokeStyle='rgba(255,255,255,0.82)'; ctx.lineWidth=0.9; const g=16;
-    for (let x=0; x<=S; x+=g) for (let y=0; y<=S; y+=g) {
-      if(Math.random()>.38){ctx.beginPath();ctx.moveTo(x,y);const h=Math.random()>.5;ctx.lineTo(x+(h?g:0),y+(h?0:g));ctx.stroke();}
-      if(Math.random()>.62){ctx.beginPath();ctx.arc(x,y,2,0,Math.PI*2);ctx.fillStyle='rgba(255,255,255,0.9)';ctx.fill();}
-    }
-  } else if (type === 'marble') {
-    // Turbulence swirl bands
-    const id=ctx.createImageData(S,S);
-    for (let x=0; x<S; x++) for (let y=0; y<S; y++) {
-      const v=Math.min(255,Math.max(0,((Math.sin((x/S+Math.sin(y/S*4.5)*0.35)*Math.PI*6)+1)*0.5*220)|0));
-      const i=(y*S+x)*4; id.data[i]=id.data[i+1]=id.data[i+2]=v; id.data[i+3]=255;
-    }
-    ctx.putImageData(id,0,0);
-  } else if (type === 'cells') {
-    // Organic Voronoi cell ripples
-    const pts=Array.from({length:18},()=>[Math.random()*S,Math.random()*S]);
-    for (let x=0; x<S; x+=2) for (let y=0; y<S; y+=2) {
-      let d1=1e9; for(const p of pts){const d=Math.hypot(x-p[0],y-p[1]);if(d<d1)d1=d;}
-      const v=(Math.sin(d1*0.38)+1)*0.42; ctx.fillStyle=`rgba(255,255,255,${v})`; ctx.fillRect(x,y,2,2);
-    }
-  } else if (type === 'cosmos') {
-    // Nebula soft patches + scattered star dots
-    for (let i=0; i<6; i++) {
-      const nx=Math.random()*S, ny=Math.random()*S, nr=S*(0.2+Math.random()*0.15);
-      const grd=ctx.createRadialGradient(nx,ny,0,nx,ny,nr);
-      grd.addColorStop(0,'rgba(255,255,255,0.18)'); grd.addColorStop(1,'rgba(0,0,0,0)');
-      ctx.fillStyle=grd; ctx.fillRect(0,0,S,S);
-    }
-    for(let i=0;i<90;i++){const r=Math.random();ctx.beginPath();ctx.arc(Math.random()*S,Math.random()*S,r*1.5,0,Math.PI*2);ctx.fillStyle=`rgba(255,255,255,${0.25+r*0.75})`;ctx.fill();}
-  } else if (type === 'static') {
-    // Fine pixel static — ghostly noise
-    const id=ctx.createImageData(S,S);
-    for(let i=0;i<S*S;i++){const v=Math.random()<0.06?255:Math.random()*55|0;id.data[i*4]=id.data[i*4+1]=id.data[i*4+2]=v;id.data[i*4+3]=255;}
-    ctx.putImageData(id,0,0);
-  } else if (type === 'rune') {
-    // Angular rune-like glyphs
-    ctx.strokeStyle='rgba(255,255,255,0.78)'; ctx.lineWidth=1.2;
-    for(let i=0;i<14;i++){
-      const rx=8+Math.random()*(S-16), ry=8+Math.random()*(S-16), len=7+Math.random()*12, a=Math.random()*Math.PI;
-      ctx.beginPath(); ctx.moveTo(rx,ry); ctx.lineTo(rx+Math.cos(a)*len,ry+Math.sin(a)*len);
-      if(Math.random()>.45)ctx.lineTo(rx+Math.cos(a+Math.PI*0.62)*len*0.65,ry+Math.sin(a+Math.PI*0.62)*len*0.65);
-      ctx.stroke();
-    }
-  } else if (type === 'weave') {
-    // Diagonal crosshatch weave with bright intersections
-    ctx.strokeStyle='rgba(255,255,255,0.48)'; ctx.lineWidth=0.9;
-    for(let i=-S;i<S*2;i+=9){ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i+S,S);ctx.stroke();ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i-S,S);ctx.stroke();}
-    for(let x=0;x<S;x+=9) for(let y=0;y<S;y+=9)
-      if((((x+y)/9)|0)%2===0){ctx.beginPath();ctx.arc(x,y,1.5,0,Math.PI*2);ctx.fillStyle='rgba(255,255,255,0.9)';ctx.fill();}
-  }
-  return new THREE.CanvasTexture(cv);
-}
-
-function makeExhibitFrameTex(canvasW, canvasH) {
-  const W = canvasW || 512, H = canvasH || 384;
-  const SS = 2; // supersample: draw at 2x so borders stay crisp at full DPR
-  const cv = document.createElement('canvas');
-  cv.width = W * SS; cv.height = H * SS;
-  const ctx = cv.getContext('2d');
-  ctx.scale(SS, SS);
-  const FW = Math.max(12, Math.round(Math.min(W, H) * 0.03125)); // scales with panel aspect
-
-  // Dark warm backing for the frame border region
-  ctx.fillStyle = 'rgba(8,4,1,0.82)';
-  ctx.fillRect(0, 0, W, H);
-
-  // Outer edge — faint amber perimeter line
-  ctx.shadowColor = 'rgba(255,170,50,0.5)';
-  ctx.shadowBlur = 8;
-  ctx.strokeStyle = 'rgba(255,180,60,0.32)';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(1.5, 1.5, W-3, H-3);
-
-  // Inner glow line — bright gold at image boundary
-  ctx.shadowColor = 'rgba(255,195,80,0.9)';
-  ctx.shadowBlur = 14;
-  ctx.strokeStyle = 'rgba(255,215,110,0.75)';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(FW - 0.75, FW - 0.75, W - FW*2 + 1.5, H - FW*2 + 1.5);
-
-  // Corner L-bracket ornaments — matches ipr-icon / orb glow palette
-  const CL = 24;
-  ctx.shadowColor = 'rgba(255,230,130,1)';
-  ctx.shadowBlur = 16;
-  ctx.strokeStyle = 'rgba(255,240,160,0.92)';
-  ctx.lineWidth = 2;
-  ctx.lineCap = 'round';
-  // TL
-  ctx.beginPath(); ctx.moveTo(FW+CL, FW); ctx.lineTo(FW, FW); ctx.lineTo(FW, FW+CL); ctx.stroke();
-  // TR
-  ctx.beginPath(); ctx.moveTo(W-FW-CL, FW); ctx.lineTo(W-FW, FW); ctx.lineTo(W-FW, FW+CL); ctx.stroke();
-  // BR
-  ctx.beginPath(); ctx.moveTo(W-FW, H-FW-CL); ctx.lineTo(W-FW, H-FW); ctx.lineTo(W-FW-CL, H-FW); ctx.stroke();
-  // BL
-  ctx.beginPath(); ctx.moveTo(FW+CL, H-FW); ctx.lineTo(FW, H-FW); ctx.lineTo(FW, H-FW-CL); ctx.stroke();
-
-  // Punch transparent center so the photo shows through
-  ctx.globalCompositeOperation = 'destination-out';
-  ctx.fillStyle = 'rgba(0,0,0,1)';
-  ctx.fillRect(FW, FW, W - FW*2, H - FW*2);
-  ctx.globalCompositeOperation = 'source-over';
-
-  return new THREE.CanvasTexture(cv);
-}
 
 
 
@@ -155,7 +28,6 @@ function makeExhibitFrameTex(canvasW, canvasH) {
 
 
 const _texLoader = new THREE.TextureLoader();
-const _frameTexCache = new Map();
 
 // Photos are viewed near head-on, so skip mipmaps (no generation cost / memory) and
 // clamp wrapping — makes the now-NPOT images valid in WebGL1 without a runtime POT resize.
@@ -165,6 +37,46 @@ function _configExhibitTex(tex) {
   tex.generateMipmaps = false;
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
   return tex;
+}
+
+// Load a photo with its fetch, decode and flip in a worker (photo-worker.js), so all that is left here is
+// a plain upload. Two at a time: thirty finishing together is a burst the compositor feels. Falls back
+// to an <img> texture where workers or bitmaps aren't available, or the fetch fails.
+let _photoWorker = null, _photoId = 0;
+const _photoReplies = new Map();
+try {
+  if (typeof createImageBitmap === 'function' && typeof OffscreenCanvas !== 'undefined') {
+    _photoWorker = new Worker(new URL('./photo-worker.js', import.meta.url));
+    const reply = (id, bmp) => { const f = _photoReplies.get(id); _photoReplies.delete(id); f?.(bmp); };
+    _photoWorker.onmessage = ({ data }) => reply(data.id, data.bmp);
+    _photoWorker.onerror = () => { _photoWorker = null; for (const id of [..._photoReplies.keys()]) reply(id); };
+  }
+} catch (e) { _photoWorker = null; }
+const _photoJobs = [];
+let _photoBusy = 0;
+function _loadPhotoTex(path, onReady) {
+  const tex = new THREE.Texture();
+  _photoJobs.push({ path, tex, onReady });
+  _nextPhoto();
+  return tex;
+}
+function _nextPhoto() {
+  if (_photoBusy >= 2 || !_photoJobs.length) return;
+  const { path, tex, onReady } = _photoJobs.shift();
+  _photoBusy++;
+  const settle = () => { _photoBusy--; _nextPhoto(); };
+  const use = (img) => { tex.image = img; tex.needsUpdate = true; onReady(tex); };
+  const viaImage = () => new THREE.ImageLoader().load(path, img => { use(img); settle(); }, undefined, settle);
+  if (!_photoWorker) { viaImage(); return; }
+  _photoReplies.set(++_photoId, bmp => {
+    if (!bmp) { viaImage(); return; }
+    tex.flipY = false; use(bmp); settle();
+  });
+  _photoWorker.postMessage({ id: _photoId, url: new URL(path, document.baseURI).href });
+}
+// An exhibit whose photos are still queued in the background is wanted now: pull them forward.
+function _promotePhotos(textures) {
+  _photoJobs.sort((a, b) => textures.includes(b.tex) - textures.includes(a.tex));
 }
 
 function _texAspect(tex) {
@@ -484,16 +396,6 @@ function _fitExhibitSize(aspect) {
   return { w, h };
 }
 
-function _getExhibitFrameTex(panelW, panelH) {
-  const key = panelW.toFixed(3) + 'x' + panelH.toFixed(3);
-  if (!_frameTexCache.has(key)) {
-    const base = 512;
-    const cw = base, ch = Math.round(base * (panelH / panelW));
-    _frameTexCache.set(key, makeExhibitFrameTex(cw, ch));
-  }
-  return _frameTexCache.get(key);
-}
-
 // Photo-carousel exhibitions register themselves from their own data files
 // (js/exhibits/*.js) via the exported registerPhotoExhibit(); each spec is pushed
 // here so the proximity preloader + background drain (_loadExhibitTexturesFor /
@@ -548,6 +450,43 @@ let _idleT = 0;
 let _heavyCD = 0;
 let _drainSkip = 0;
 
+// Bespoke models (crate, TV, drum machine) are built in small steps registered by their modules.
+// start() runs as many as fit behind the splash; the rest drain here under the same rules as the cards.
+const _prebuilds = [];
+let _prebuildUrgent = false;       // set when the visitor walks up to a piece that isn't built yet
+// step() → true while work remains. Approaching the floater moves its model to the front.
+function registerPrebuild(floaterIdx, step) {
+  _prebuilds.push(step);
+  if (floaters[floaterIdx]) floaters[floaterIdx]._preload = () => {
+    const i = _prebuilds.indexOf(step);
+    if (i < 0) return;
+    _prebuilds.splice(i, 1); _prebuilds.unshift(step); _prebuildUrgent = true;
+  };
+}
+// Turn a generator that builds a model into one such step.
+function sculpt(build, done) {
+  let it = null;
+  return () => {
+    it = it || build();
+    const r = it.next();
+    if (r.done) { it = null; done(r.value); }
+    return !r.done;
+  };
+}
+function _runPrebuildStep() {
+  if (!_prebuilds.length) return false;
+  let more = false;
+  try { more = _prebuilds[0](); } catch (e) { console.error(e); }
+  if (!more) { _prebuilds.shift(); _prebuildUrgent = false; }
+  return true;
+}
+
+function _runWarm() {
+  if (!_warmQueue.length) return false;
+  try { _warmQueue.shift()(); } catch (e) {}
+  return true;
+}
+
 // frameDt is the just-measured frame length (rawDt desktop, dt mobile — see the call site) so a
 // frame that already ran long can't have more work piled onto it. welcomeOpen waives the idle
 // requirement (not the cooldown) for the pre-drain-behind-the-card policy above.
@@ -557,8 +496,10 @@ function _drainWarmQueue(frameDt, welcomeOpen) {
   // would wait forever and the whole backlog would land at first exhibit open instead.
   if (frameDt > 0.022 && ++_drainSkip < 15) return;
   _drainSkip = 0;
-  if (_warmQueue.length) { const fn = _warmQueue.shift(); try { fn(); } catch (e) {} return; }
-  if (_heavyCD > 0 || !_warmHeavy.length) return;
+  if (_runWarm()) return;
+  if (_warmer.pending()) { _warmer.tick(); return; }
+  if (_prebuildUrgent && _runPrebuildStep()) return;
+  if (_heavyCD > 0 || !(_warmHeavy.length || _prebuilds.length)) return;
   // Urgency promotion: an approaching player's exhibit jumps the queue (still gated by the
   // backpressure check above and the cooldown below) instead of waiting for the idle gate.
   const urgentIdx = _warmHeavy.findIndex(e => e.spec && e.spec._cardUrgent);
@@ -569,22 +510,12 @@ function _drainWarmQueue(frameDt, welcomeOpen) {
     return;
   }
   if (!welcomeOpen && _idleT < _HEAVY_IDLE_S) return;
+  if (_runPrebuildStep()) { _heavyCD = welcomeOpen ? 0 : 0.1; return; }
   const { fn } = _warmHeavy.shift();
   try { fn(); } finally { _heavyCD = _HEAVY_COOLDOWN_S; }
 }
 
 
-
-// Pre-build the framed-panel's GPU resources once the photo's aspect is known:
-// generate (and cache) its border frame texture and force both the photo and the
-// frame onto the GPU. Doing this while the textures stream in keeps the first
-// exhibit open from stalling on ~6 supersampled canvas builds + uploads mid-spin.
-function _warmExhibitPanel(tex) {
-  if (!tex) return;
-  _initTex(tex);
-  const { w, h } = _fitExhibitSize(_texAspect(tex));
-  _initTex(_getExhibitFrameTex(w, h));
-}
 
 // Build a photo exhibit's info-card texture on first need and cache it on the spec.
 // The card is a large supersampled canvas (up to 2048×1536); deferring it off the
@@ -599,7 +530,8 @@ function _ensureCardTex(spec) {
     if (!(spec.cardTex.userData && spec.cardTex.userData.aspect)) {
       _setTexAspect(spec.cardTex, spec.cardAspect || 512 / 384);
     }
-    _initTex(spec.cardTex);
+    const tex = spec.cardTex;
+    _enqueueWarm(() => _initTex(tex));   // drawing it was enough for one frame; upload on the next
   }
   return spec.cardTex;
 }
@@ -610,28 +542,11 @@ function _ensureCardTex(spec) {
 function _loadExhibitTexturesFor(ex) {
   if (!ex || ex._loaded) return;
   ex._loaded = true;
-  _enqueueWarmHeavy(ex, () => _warmExhibitPanel(_ensureCardTex(ex)));
-  // Each photo's warm-up is two separate queue units (GPU upload, then the frame-texture build +
-  // upload) rather than one — _warmExhibitPanel did both in a single call, which made every light
-  // unit cost twice what the "one light unit/frame" budget assumed.
-  const _enqueuePhotoWarm = (tex) => {
+  _enqueueWarmHeavy(ex, () => _ensureCardTex(ex));
+  ex.textures = ex.paths.map(path => _configExhibitTex(_loadPhotoTex(path, tex => {
+    _setTexAspect(tex, tex.image.width / tex.image.height);
     _enqueueWarm(() => _initTex(tex));
-    _enqueueWarm(() => {
-      const { w, h } = _fitExhibitSize(_texAspect(tex));
-      _initTex(_getExhibitFrameTex(w, h));
-    });
-  };
-  ex.textures = ex.paths.map(path => {
-    const tex = _configExhibitTex(_texLoader.load(path, img => {
-      _setTexAspect(tex, img.width / img.height);
-      _enqueuePhotoWarm(tex);
-    }));
-    if (tex.image && tex.image.width) {
-      _setTexAspect(tex, tex.image.width / tex.image.height);
-      _enqueuePhotoWarm(tex);
-    }
-    return tex;
-  });
+  })));
 }
 
 // Background preload: trickle the remaining exhibits in, one per idle tick, so the whole
@@ -671,10 +586,10 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'hi
 // Mobile floor is held at 1.5 so a transient FPS dip never drops to a blurry 1.0.
 const MIN_DPR = isMobile ? 1.5 : 1.0;
 const MAX_DPR = Math.min(window.devicePixelRatio, isMobile ? 2.0 : 2);
-// Soft-start: open slightly below full resolution so the heaviest first second (compile + first
-// GPU-warmed frames) never drops frames, then the governor climbs to MAX_DPR within ~1s once the
-// frame rate is steady. Barely perceptible behind the ~1s splash veil.
-let curDPR = Math.max(MIN_DPR, MAX_DPR - 0.4);
+// Starts at full resolution; start() times a few frames behind the splash and lowers it there if the
+// GPU can't hold 60, because every later change reallocates the framebuffer (a 60–150 ms hitch).
+let curDPR = MAX_DPR;
+let _dprCeil = MAX_DPR;          // lowered once a resolution has proved too heavy for this device
 // While an exhibit card is open the viewer studies the photos head-on, so we push
 // the framebuffer to full resolution and pause the adaptive downscaler (see animate()).
 const EXHIBIT_DPR = MAX_DPR;
@@ -697,50 +612,22 @@ const MAX_ANISO = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
 
 const camera = new THREE.PerspectiveCamera(65, window.innerWidth/window.innerHeight, 0.1, 80);
 
-// ── FLOOR ──
-const floorTex = new THREE.TextureLoader().load('tile.webp', t => _initTex(t));
-floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
-floorTex.repeat.set(6, 6);
-floorTex.generateMipmaps = true;
-floorTex.minFilter = THREE.LinearMipmapLinearFilter;
-floorTex.magFilter = THREE.LinearFilter;
-floorTex.anisotropy = MAX_ANISO;
-const floor = new THREE.Mesh(
-  new THREE.PlaneGeometry(38, 38),
-  new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.85, metalness: 0.05, color: 0x222222 })
-);
-floor.rotation.x = -Math.PI / 2;
-scene.add(floor);
-
-// ── ROOM WALLS + CEILING (no bottom face) ──
-const wallTex = new THREE.TextureLoader().load('tile.webp', t => _initTex(t));
-wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping;
-wallTex.repeat.set(5, 3);
-wallTex.generateMipmaps = true;
-wallTex.minFilter = THREE.LinearMipmapLinearFilter;
-wallTex.magFilter = THREE.LinearFilter;
-wallTex.anisotropy = MAX_ANISO;
-const roomMat = new THREE.MeshStandardMaterial({
-  map: wallTex, roughness: 0.85, metalness: 0.05,
-  color: 0x666666, side: THREE.FrontSide,
-});
-const W = 35, H = 16;
-// Four walls
-[
-  { pos:[0, H/2, -W/2], rx:0,   ry:0 },
-  { pos:[0, H/2,  W/2], rx:0,   ry:Math.PI },
-  { pos:[-W/2, H/2, 0], rx:0,   ry:Math.PI/2 },
-  { pos:[ W/2, H/2, 0], rx:0,   ry:-Math.PI/2 },
-].forEach(({pos, rx, ry}) => {
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(W, H), roomMat);
-  m.position.set(...pos); m.rotation.set(rx, ry, 0);
-  scene.add(m);
-});
-// Ceiling
-const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(W, W), roomMat);
-ceiling.position.set(0, H, 0);
-ceiling.rotation.x = Math.PI / 2;
-scene.add(ceiling);
+// Everything reflected in the polished floor lives under this group: a second copy of the hall, the
+// orb, the pieces and any open photographs, flipped through y = 0 (see world/shading.js).
+const mirror = new THREE.Group();
+mirror.scale.y = -1;
+scene.add(mirror);
+// [source, reflection] pairs whose transforms are copied each frame.
+const _mirrorPairs = [];
+function _addMirror(src, dst) { mirror.add(dst); _mirrorPairs.push([src, dst]); return dst; }
+function _syncMirror() {
+  for (let i = 0; i < _mirrorPairs.length; i++) {
+    const s = _mirrorPairs[i][0], d = _mirrorPairs[i][1];
+    d.visible = s.visible;
+    if (!s.visible) continue;
+    d.position.copy(s.position); d.quaternion.copy(s.quaternion); d.scale.copy(s.scale);
+  }
+}
 
 // ── LIGHTS ──
 // Ambient starts dark — fades in after the player interacts with the first object
@@ -754,14 +641,12 @@ const player = new THREE.Group();
 player.position.set(0, 0, -8.5);
 scene.add(player);
 
-// Core
-const _orbTex = makeOrbTexture();
-const orbMesh = new THREE.Mesh(
-  new THREE.SphereGeometry(0.22, 16, 16),
-  new THREE.MeshStandardMaterial({ map:_orbTex, emissiveMap:_orbTex, color:0xfff5d0, emissive:0xffaa33, emissiveIntensity:0.8, roughness:0.15 })
-);
+// Core — a plain glowing orb
+const orbMesh = buildOrb();
 orbMesh.position.y = 0.55;
 player.add(orbMesh);
+const _orbMirror = orbMesh.clone();
+mirror.add(_orbMirror);
 
 // Main orb light — inverse-square decay, no hard distance cutoff
 const orbLight = new THREE.PointLight(0xffa040, 12.0, 8, 1.2);
@@ -783,14 +668,14 @@ const _shadowCanvas = document.createElement('canvas');
 _shadowCanvas.width = _shadowCanvas.height = 128;
 const _shadowCtx = _shadowCanvas.getContext('2d');
 const _shadowGrad = _shadowCtx.createRadialGradient(64, 64, 0, 64, 64, 64);
-_shadowGrad.addColorStop(0,   'rgba(0,0,0,0.72)');
+_shadowGrad.addColorStop(0,   'rgba(0,0,0,0.6)');
 _shadowGrad.addColorStop(0.45,'rgba(0,0,0,0.38)');
 _shadowGrad.addColorStop(0.75,'rgba(0,0,0,0.10)');
 _shadowGrad.addColorStop(1,   'rgba(0,0,0,0)');
 _shadowCtx.fillStyle = _shadowGrad;
 _shadowCtx.fillRect(0, 0, 128, 128);
 const blobShadow = new THREE.Mesh(
-  new THREE.CircleGeometry(0.82, 48),
+  new THREE.CircleGeometry(0.46, 40),
   new THREE.MeshBasicMaterial({
     map: new THREE.CanvasTexture(_shadowCanvas),
     transparent: true, depthWrite: false, depthTest: false,
@@ -881,34 +766,30 @@ _fShadowCtx.fillStyle = _fShadowGrad;
 _fShadowCtx.fillRect(0,0,64,64);
 const _floaterShadowTex = new THREE.CanvasTexture(_fShadowCanvas);
 
-// Mobile-only: soft radial floor disc that stands in for a real beam SpotLight (mobile uses the
-// cheap fake-beam path; desktop uses real per-floater SpotLights and never references this).
-let _floaterSpotTex = null;
-if (isMobile) {
-  const _fSpotCanvas = document.createElement('canvas');
-  _fSpotCanvas.width = _fSpotCanvas.height = 128;
-  const _fSpotCtx = _fSpotCanvas.getContext('2d');
-  const _fSpotGrad = _fSpotCtx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  _fSpotGrad.addColorStop(0,   'rgba(255,255,255,0.42)');
-  _fSpotGrad.addColorStop(0.45,'rgba(255,255,255,0.16)');
-  _fSpotGrad.addColorStop(0.8, 'rgba(255,255,255,0.04)');
-  _fSpotGrad.addColorStop(1,   'rgba(255,255,255,0)');
-  _fSpotCtx.fillStyle = _fSpotGrad;
-  _fSpotCtx.fillRect(0, 0, 128, 128);
-  _floaterSpotTex = new THREE.CanvasTexture(_fSpotCanvas);
-}
-
+// `solid` picks the cut-glass solid (world/pieces.js); `deep` is its colour in thick glass.
 const floaterData = [
-  { pos:[   0,1.1,    0], geo:new THREE.OctahedronGeometry(0.32),         color:0xffcc44, em:0xff8800, tex:'rune',   msg:"[ROOM OPENED]" },
-  { pos:[ -11,1.2,  -11], geo:new THREE.OctahedronGeometry(0.25),         color:0x88ddff, em:0x2299cc, tex:'crystal', msg:"[EXHIBIT PIECE TRIGGERED]" },
-  { pos:[   0,1.0,  -12], geo:new THREE.TetrahedronGeometry(0.28),         color:0xffcc55, em:0xdd8800, tex:'circuit', msg:"[EXHIBIT PIECE TRIGGERED]" },
-  { pos:[  11,1.5,  -11], geo:new THREE.TorusGeometry(0.22,0.08,16,48),    color:0xff88aa, em:0xcc2255, tex:'marble',  msg:"[EXHIBIT PIECE TRIGGERED]" },
-  { pos:[  12,1.1,    0], geo:new THREE.IcosahedronGeometry(0.22),         color:0xaaffcc, em:0x22aa55, tex:'cells',   msg:"[EXHIBIT PIECE TRIGGERED]" },
-  { pos:[  11,0.9,   11], geo:new THREE.DodecahedronGeometry(0.22),        color:0xcc99ff, em:0x7733cc, tex:'cosmos',  msg:"[EXHIBIT PIECE TRIGGERED]" },
-  { pos:[   0,1.3,   12], geo:new THREE.SphereGeometry(0.18,16,16),        color:0xffffff, em:0xaaaaff, tex:'static',  msg:"[EXHIBIT PIECE TRIGGERED]" },
-  { pos:[ -11,1.0,   11], geo:new THREE.BoxGeometry(0.25,0.25,0.25),       color:0xffeeaa, em:0xcc9900, tex:'rune',    msg:"[EXHIBIT PIECE TRIGGERED]" },
-  { pos:[ -12,1.2,    0], geo:new THREE.TorusKnotGeometry(0.14,0.05,64,8), color:0xff99cc, em:0xcc3388, tex:'weave',   msg:"[EXHIBIT PIECE TRIGGERED]" },
+  { pos:[   0,1.25,   0], solid:'octa',    color:0xffcc44, deep:0xe06a00, msg:"[ROOM OPENED]" },
+  { pos:[ -11,1.3,  -11], solid:'crystal', color:0x88ddff, deep:0x0a63b0, msg:"[EXHIBIT PIECE TRIGGERED]" },
+  { pos:[   0,1.2,  -12], solid:'tetra',   color:0xffb648, deep:0xc24a00, msg:"[EXHIBIT PIECE TRIGGERED]" },
+  { pos:[  11,1.4,  -11], solid:'ring',    color:0xff88aa, deep:0xb80a3c, msg:"[EXHIBIT PIECE TRIGGERED]" },
+  { pos:[  12,1.25,   0], solid:'icosa',   color:0x8cffc0, deep:0x048048, msg:"[EXHIBIT PIECE TRIGGERED]" },
+  { pos:[  11,1.2,   11], solid:'dodeca',  color:0xcc99ff, deep:0x5a18c0, msg:"[EXHIBIT PIECE TRIGGERED]" },
+  { pos:[   0,1.3,   12], solid:'sphere',  color:0xe4e8ff, deep:0x5a68b8, msg:"[EXHIBIT PIECE TRIGGERED]" },
+  { pos:[ -11,1.2,   11], solid:'cube',    color:0xffe08a, deep:0xb87400, msg:"[EXHIBIT PIECE TRIGGERED]" },
+  { pos:[ -12,1.25,   0], solid:'knot',    color:0xff99cc, deep:0xb0147a, msg:"[EXHIBIT PIECE TRIGGERED]" },
 ];
+floaterData.forEach(fd => Object.assign(fd, pieceGeometry(fd.solid)));
+
+// ── THE HALL ── (built here because each wall is lit in the colour of the piece in front of it)
+const _hall = buildHall({
+  scene, mirror, renderer, isMobile, aniso: MAX_ANISO,
+  stations: floaterData.map(fd => ({ x: fd.pos[0], z: fd.pos[2], color: fd.color })),
+});
+floaterData.forEach((fd, i) => {
+  U.uBeamP.value[i].set(fd.pos[0], fd.pos[2]);
+  const c = new THREE.Color(i ? fd.color : 0xffe9bd), m = (c.r + c.g + c.b) / 3;   // only a hint of the piece's colour
+  U.uBeamC.value[i].set(...[c.r, c.g, c.b].map(v => m + (v - m) * 0.55));
+});
 
 // ── SEEN MARKER (EYE) ──
 // A small glowing eye — a circle (iris) inside a wide oval — that hovers above an exhibit
@@ -947,55 +828,39 @@ const _seenHaloTex = (() => {
 
 const floaters = [];
 floaterData.forEach(fd => {
-  // Main mesh — procedural emissive texture, built SYNCHRONOUSLY here so the material is final
-  // before the first frame (deferring + needsUpdate swaps caused GPU stalls). DESKTOP uses
-  // MeshPhysicalMaterial with clearcoat for the rich single-file look; MOBILE uses the cheaper
-  // MeshStandardMaterial (no clearcoat) — clearcoat is the most expensive program to compile and
-  // barely visible on small emissive objects, so it stays off the mobile path.
-  const _matCommon = {
-    color:fd.color, emissive:fd.em, emissiveIntensity:1.4,
-    emissiveMap: makeFloaterTex(fd.tex),
-    roughness:0.12, metalness:0.55
-  };
-  const mesh = new THREE.Mesh(fd.geo, isMobile
-    ? new THREE.MeshStandardMaterial(_matCommon)
-    : new THREE.MeshPhysicalMaterial({ ..._matCommon, clearcoat:0.45, clearcoatRoughness:0.15 }));
+  const mesh = new THREE.Mesh(fd.gem, makeGemMaterial(fd.color, fd.deep, 0, 1));
+  const metal = makeBrassMaterial(0);
   mesh.position.set(...fd.pos);
   scene.add(mesh);
 
-  // Back-face aura shell — soft glow halo from behind
-  const aura = new THREE.Mesh(fd.geo, new THREE.MeshBasicMaterial({
-    color:fd.color, transparent:true, opacity:0.07,
-    side:THREE.BackSide, blending:THREE.AdditiveBlending, depthWrite:false
+  // Soft halo — a camera-facing glow, so it reads as light rather than as an outline
+  const aura = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: _hall.glowTex, color: fd.color, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false
   }));
-  aura.scale.setScalar(1.22);
+  aura.scale.setScalar(1.6);
   aura.position.copy(mesh.position);
   scene.add(aura);
 
-  // Orbit ring — spins on a tilted axis like a planetary ring
-  const ringR = (fd.geo.parameters.radius || fd.geo.parameters.width || 0.22) + 0.19;
-  const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(ringR, 0.011, 6, 32),
-    new THREE.MeshBasicMaterial({
-      color:fd.color, transparent:true, opacity:0.36,
-      blending:THREE.AdditiveBlending, depthWrite:false
-    })
-  );
+  // One slim bronze ring turning on its own tilted axis
+  const ring = new THREE.Mesh(slimRing(fd.ringR), metal);
   ring.position.copy(mesh.position);
   ring.rotation.x = (Math.random()*0.6 + 0.4) * Math.PI;
   ring.rotation.z = Math.random() * Math.PI;
   scene.add(ring);
+  _addMirror(mesh, mesh.clone());
+  _addMirror(ring, ring.clone());
 
   // Shadow disc — fades as floater rises
   const fShadow = new THREE.Mesh(
-    new THREE.CircleGeometry(0.44, 32),
+    new THREE.CircleGeometry(0.6, 32),
     new THREE.MeshBasicMaterial({
       map:_floaterShadowTex, transparent:true,
-      depthWrite:false, depthTest:false, blending:THREE.NormalBlending
+      depthWrite:false, blending:THREE.NormalBlending
     })
   );
   fShadow.rotation.x = -Math.PI/2;
-  fShadow.position.set(fd.pos[0], 0.004, fd.pos[2]);
+  fShadow.position.set(fd.pos[0], 0.17, fd.pos[2]);
   fShadow.renderOrder = 2;
   scene.add(fShadow);
 
@@ -1012,11 +877,11 @@ floaterData.forEach(fd => {
     blending: THREE.AdditiveBlending, depthWrite: false, depthTest: true
   }));
   seenHalo.scale.set(0.34, 0.19, 1.0);
-  seenHalo.position.set(fd.pos[0], fd.pos[1] + 0.7, fd.pos[2]);
+  seenHalo.position.set(fd.pos[0], fd.pos[1] + 0.85, fd.pos[2]);
   seenHalo.visible = false;
   scene.add(seenHalo);
 
-  floaters.push({ mesh, aura, ring, fShadow, seenHalo, color:fd.color, message:fd.msg, baseY:fd.pos[1], phase:Math.random()*Math.PI*2, rotSpeed:(Math.random()-0.5)*0.02+0.015, texType:fd.tex });
+  floaters.push({ mesh, metal, aura, ring, fShadow, seenHalo, color:fd.color, message:fd.msg, baseY:fd.pos[1], phase:Math.random()*Math.PI*2, rotSpeed:(Math.random()-0.5)*0.02+0.015 });
 });
 
 // Shared floater light pools — a fixed handful of lights repositioned each frame to the nearest
@@ -1046,73 +911,21 @@ const _poolNearest = new Array(Math.max(_poolLights.length, _poolSpots.length)).
 
 // ── DARK ROOM INITIAL STATE ──
 // All floaters start invisible; the beam + reveal animation will bring them in
-floaters.forEach(f => {
-  f.mesh.material.emissiveIntensity = 0;
-  f.aura.material.opacity = 0;
-  f.ring.material.opacity = 0;
-});
+// (gem, brass and halo materials are all created at zero; the loop drives them up.)
 
-// Volumetric-cone opacity for the soft additive glow that sells each beam shape (restored
-// to the original single-file value; the brightness now comes from real SpotLights again).
-const BEAM_CONE_OPACITY = 0.045;
+// Peak brightness of a visible light shaft.
+const BEAM_CONE_I = 0.20;
 
-// ── BEAM OF LIGHT on first floater (octahedron) ──
-const beamLight = new THREE.SpotLight(0xfff5d0, 6.0, 18, Math.PI / 11, 0.25, 1.5);
-beamLight.position.set(0, 9, 0);
-beamLight.target.position.set(0, 0.5, 0);
-scene.add(beamLight);
-scene.add(beamLight.target);
-
-// Volumetric cone — soft additive glow to sell the beam shape
-// CylinderGeometry top/bottom radii match spotlight cone at source and floor:
-// bottom = distance(9) * tan(PI/11) ≈ 2.64
-const beamCone = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.05, 2.64, 9, 24, 1, true),
-  new THREE.MeshBasicMaterial({
-    color: 0xfff8d0, transparent: true, opacity: BEAM_CONE_OPACITY,
-    side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false
-  })
-);
-beamCone.position.set(0, 4.5, 0);  // midpoint between source (y=9) and floor (y=0)
-scene.add(beamCone);
-
-// ── BEAMS OF LIGHT on remaining floaters (fade in after room reveals) ──
-// Every floater gets an always-on volumetric cone (the visible shaft). The real floor-splash light
-// is POOLED: desktop drives a few shared SpotLights onto the nearest floaters (so NUM_SPOT_LIGHTS
-// stays small); mobile uses a textured floor disc and no per-floater spot. Only the central
-// octahedron keeps its own dedicated SpotLight (beamLight, above).
-const BEAM_FLOOR_SPOT_OPACITY = 0.28; // mobile floor-disc brightness
+// ── LIGHT SHAFTS ── one per piece, falling from the lamp housing above it. The pool each throws on
+// the floor is drawn by the floor material itself (U.uBeamI), so no extra lights are needed.
 floaters.forEach((f, i) => {
-  if (i === 0) return; // first floater's beam already created above
-  const px = floaterData[i].pos[0], pz = floaterData[i].pos[2];
-  const col = floaterData[i].color;
   const cone = new THREE.Mesh(
-    // bottom = distance(13) * tan(PI/11) ≈ 3.82
-    new THREE.CylinderGeometry(0.05, 3.82, 13, isMobile ? 12 : 24, 1, true),
-    new THREE.MeshBasicMaterial({
-      color: col, transparent: true, opacity: 0,
-      side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false
-    })
+    new THREE.CylinderGeometry(0.22, 2.3, 12.2, isMobile ? 24 : 40, 1, true),
+    makeBeamMaterial(new THREE.Color(0xffe6c4).lerp(new THREE.Color(f.color), i ? 0.3 : 0))
   );
-  cone.position.set(px, 6.5, pz);
+  cone.position.set(floaterData[i].pos[0], 6.1, floaterData[i].pos[2]);
   scene.add(cone);
   f.beamCone = cone;
-  // Desktop's per-floater beam floor-splash now comes from the shared SpotLight pool (the nearest
-  // few floaters get a real spot). Mobile keeps its cheap textured floor disc.
-  if (isMobile) {
-    const floorSpot = new THREE.Mesh(
-      new THREE.CircleGeometry(3.55, 24),
-      new THREE.MeshBasicMaterial({
-        map: _floaterSpotTex, color: col, transparent: true, opacity: 0,
-        depthWrite: false, depthTest: true, blending: THREE.NormalBlending
-      })
-    );
-    floorSpot.rotation.x = -Math.PI / 2;
-    floorSpot.position.set(px, 0.003, pz);
-    floorSpot.renderOrder = 1;
-    scene.add(floorSpot);
-    f.floorSpot = floorSpot;
-  }
 });
 
 // On load only the central welcome object (floater 0) is visible and interactable — every other
@@ -1138,11 +951,11 @@ _wayShape.lineTo(-0.11, -0.28);  // left tail
 _wayShape.lineTo(-0.11, 0.02);   // left shoulder
 _wayShape.lineTo(-0.26, 0.02);   // left barb
 _wayShape.closePath();           // back to tip
-const _wayGeo = new THREE.ExtrudeGeometry(_wayShape, { depth: 0.07, bevelEnabled: false });
+const _wayGeo = new THREE.ExtrudeGeometry(_wayShape, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.018, bevelSize: 0.018, bevelSegments: 2 });
 _wayGeo.center();
 const _wayTilt = Math.PI / 2 - 0.18;   // lie nearly flat, pointing group-forward (+Z), tip only slightly raised
 const _wayArrowMat = new THREE.MeshStandardMaterial({
-  color: 0xffcc44, emissive: 0xff8800, emissiveIntensity: 1.5,
+  color: 0xd9b98a, emissive: 0xc77a30, emissiveIntensity: 1.5,
   roughness: 0.2, metalness: 0.5, transparent: true, opacity: 0
 });
 let _wayArrow = new THREE.Mesh(_wayGeo, _wayArrowMat);
@@ -1185,7 +998,9 @@ const EXHIBIT_OPEN_DUR  = 0.55;
 const EXHIBIT_CLOSE_DUR = 0.35;
 const EXHIBIT_W         = 3.6;   // landscape 4:3
 const EXHIBIT_H         = 2.7;
-const FRAME_BORDER      = 0.12;  // world-unit overhang of frame plane beyond image edges
+const FRAME_BORDER      = 0.04;  // world-unit overhang of frame plane beyond image edges
+// Frame cross-section, inner edge → outer: [outward, forward]
+const FRAME_PROFILE = [[0, -0.02], [0, 0.014], [0.010, 0.022], [0.034, 0.022], [0.040, 0.016], [0.040, -0.05]];
 // Sleek reveal: panels fade in (opacity 0→1) with a subtle scale SETTLE from this start
 // scale, instead of ballooning up from near-zero. Cheap (opacity+scale writes only) and
 // reads far smoother. Gentle per-panel stagger gives an elegant cascade.
@@ -1533,54 +1348,27 @@ function _initTutPreview() {
   const pc = new THREE.PerspectiveCamera(42, 1, 0.1, 10);
   pc.position.set(0, 0.15, 2.2);
   pc.lookAt(0, 0, 0);
-  ps.add(new THREE.AmbientLight(0xffdd88, 0.55));
-  const pl = new THREE.PointLight(0xff8800, 4.5, 6);
-  pl.position.set(1.2, 1.2, 2);
-  ps.add(pl);
-  // Main mesh — same material as the in-room floater
-  const pm = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.62),
-    new THREE.MeshPhysicalMaterial({
-      color: 0xffcc44, emissive: 0xff8800, emissiveIntensity: 1.8,
-      emissiveMap: makeFloaterTex('rune'),
-      roughness: 0.12, metalness: 0.55,
-      clearcoat: 0.45, clearcoatRoughness: 0.15
-    })
-  );
+  // Same geometry + materials as the in-room piece
+  const pm = new THREE.Mesh(floaterData[0].gem, makeGemMaterial(floaterData[0].color, floaterData[0].deep, 1.1, 1.5));
+  const metal = makeBrassMaterial(1.2);
+  pm.scale.setScalar(1.45);
   ps.add(pm);
-  // Aura shell
-  const aura = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.62),
-    new THREE.MeshBasicMaterial({
-      color: 0xffcc44, transparent: true, opacity: 0.12,
-      side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false
-    })
-  );
-  aura.scale.setScalar(1.22);
-  ps.add(aura);
-  // Orbit ring
-  const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(0.62 + 0.19, 0.011, 6, 64),
-    new THREE.MeshBasicMaterial({
-      color: 0xffcc44, transparent: true, opacity: 0.36,
-      blending: THREE.AdditiveBlending, depthWrite: false
-    })
-  );
+  const ring = new THREE.Mesh(floaters[0].ring.geometry, metal);
+  ring.scale.setScalar(1.35);
   ring.rotation.x = 1.1;
   ring.rotation.z = 0.4;
   ps.add(ring);
-  _tutPreview = { renderer: pr, scene: ps, camera: pc, mesh: pm, aura, ring };
-  // Warm render now, while the canvas is still hidden: creating the context above is only half
-  // the cost — the clearcoat program compiles and the emissive map uploads on the FIRST render,
-  // which _tickTutPreview would otherwise pay on the first stage-3 frame (i.e. mid-movement,
-  // the exact hitch building early is meant to avoid).
-  pr.render(ps, pc);
+  _tutPreview = { renderer: pr, scene: ps, camera: pc, mesh: pm, ring };
+  // Compile now, off-thread and while the canvas is still hidden; _tickTutPreview finishes the job.
+  _tutPreview.warmer = createWarmer(pr, ps, pc);
+  _tutPreview.warmer.warm([ps]);
 }
 function _tickTutPreview() {
-  if (!_tutPreview || tutStage !== 3) return;
+  if (!_tutPreview) return;
+  if (tutStage !== 3) { _tutPreview.warmer.tick(); return; }
+  _tutPreview.warmer.flush();
   _tutPreview.mesh.rotation.y += 0.022;
   _tutPreview.mesh.rotation.x += 0.009;
-  _tutPreview.aura.rotation.copy(_tutPreview.mesh.rotation);
   _tutPreview.ring.rotation.y += 0.015;
   _tutPreview.ring.rotation.z += 0.009;
   _tutPreview.renderer.render(_tutPreview.scene, _tutPreview.camera);
@@ -1618,10 +1406,8 @@ function _dismissWelcome() {
   if (!_welcomeOpen) return;
   _welcomeOpen = false;
   // Re-arm the DPR governor's settle window (it was paused while the card was open) so it judges
-  // fresh post-dismiss frames rather than the residual reveal burst. _emaReset is left alone — it's
-  // a one-shot already spent on the cold-start settle.
+  // fresh post-dismiss frames rather than the residual reveal burst.
   _warmupUntil = performance.now() + 700;
-  _emaFrameMs  = 1000 / 60;
   _welcomeOverlay.classList.add('hidden');
   document.removeEventListener('keydown', _onWelcomeKey);
   renderer.domElement.removeEventListener('pointerdown', _onWelcomeTap);
@@ -1688,23 +1474,15 @@ function _initWelcomeFloaters() {
   const halfH = 0.62, halfW = halfH * aspect;
   const pc = new THREE.OrthographicCamera(-halfW, halfW, halfH, -halfH, 0.1, 10);
   pc.position.set(0, 0, 4);
-  ps.add(new THREE.AmbientLight(0xffdd88, 0.6));
-  const pl = new THREE.PointLight(0xffaa55, 6, 20);
-  pl.position.set(2, 3, 5);
-  ps.add(pl);
-
   const n = floaterData.length;
   const spacing = (halfW * 2) / n;
   const targetR = spacing * 0.38;
   const meshes = [], mats = [];
   floaterData.forEach((fd, i) => {
-    fd.geo.computeBoundingSphere();
-    const r = (fd.geo.boundingSphere && fd.geo.boundingSphere.radius) || 0.3;
-    const mat = new THREE.MeshStandardMaterial({
-      color: fd.color, emissive: fd.em, emissiveIntensity: 1.5,
-      emissiveMap: makeFloaterTex(fd.tex), roughness: 0.12, metalness: 0.55
-    });
-    const mesh = new THREE.Mesh(fd.geo, mat);
+    fd.gem.computeBoundingSphere();
+    const r = (fd.gem.boundingSphere && fd.gem.boundingSphere.radius) || 0.3;
+    const mat = makeGemMaterial(fd.color, fd.deep, 1.15, 1.6);
+    const mesh = new THREE.Mesh(fd.gem, mat);
     mesh.scale.setScalar(targetR / r);
     mesh.position.x = -halfW + spacing * (i + 0.5);
     mesh.rotation.set(i * 0.7, i, 0); // varied start angles
@@ -1721,7 +1499,7 @@ function _tickWelcomeFloaters() {
 function _disposeWelcomeFloaters() {
   if (!_welcomeFloaters) return;
   // Geometries belong to floaterData / the main scene — never dispose them here.
-  _welcomeFloaters.mats.forEach(m => { m.emissiveMap?.dispose(); m.dispose(); });
+  _welcomeFloaters.mats.forEach(m => { m.dispose(); });
   _welcomeFloaters.renderer.dispose();
   _welcomeFloaters = null;
 }
@@ -2007,10 +1785,6 @@ function _startExhibitFocus(idx) {
   exhibitFocusPhase = 'focusing';
   exhibitFocusSwitchTo = -1;
   exhibitFocusT = 0;
-  // Boost to native resolution now — focus is the only place the photo/info card is studied 1:1,
-  // and the static focused view affords full DPR even on mobile (see EXHIBIT_FOCUS_DPR).
-  // (DRS is paused while an exhibit is open, so this DPR stays put until unfocus/close.)
-  if (curDPR !== EXHIBIT_FOCUS_DPR) { curDPR = EXHIBIT_FOCUS_DPR; _applyDPR(); }
   _hideFocusEscapeHint();
   _hideExhibitNav();
   _hideExhibitPanGuide();
@@ -2053,7 +1827,6 @@ function _setFloaterVisible(f, visible) {
   // Pooled floater lights need no per-object toggle: the _hidden flag (set above) excludes this
   // floater from the nearest-light pools, so its share of the pool goes dark on its own.
   if (f.beamCone) f.beamCone.visible = visible;
-  if (f.floorSpot) f.floorSpot.visible = visible;
 }
 
 function _restoreExhibitFloater() {
@@ -2127,17 +1900,19 @@ function _openExhibit(ex, px, pz, openYaw) {
     mesh.scale.setScalar(EXHIBIT_OPEN_SCALE0);
     scene.add(mesh);
 
-    // Frame: same size + FRAME_BORDER overhang, sits just behind image plane
-    const frameGeo = new THREE.PlaneGeometry(panelW + FRAME_BORDER*2, panelH + FRAME_BORDER*2);
-    const frameMat = new THREE.MeshBasicMaterial({
-      map: _getExhibitFrameTex(panelW, panelH), transparent: true, side: THREE.DoubleSide,
-      depthWrite: false, alphaTest: 0.01, opacity: 0
-    });
-    const frameMesh = new THREE.Mesh(frameGeo, frameMat);
-    frameMesh.position.z = -0.012; // slightly behind in local space
-    mesh.add(frameMesh);
+    // Frame: a slim mitred bronze edge FRAME_BORDER wide, standing proud of the picture
+    const frameGeo = frameMoulding(panelW, panelH, FRAME_PROFILE);
+    const frameMat = makeBrassMaterial(0.6, { transparent: true });
+    frameMat.uniforms.opacity.value = 0;
+    mesh.add(new THREE.Mesh(frameGeo, frameMat));
 
-    return { mesh, geo, mat, frameGeo, frameMat };
+    // Its reflection in the floor. Shares geometry + materials, so fades come for free; drawn
+    // before the floor even while fading (renderOrder), or the floor's depth would reject it.
+    const refl = mesh.clone();
+    refl.traverse(o => { o.renderOrder = -2; });
+    _addMirror(mesh, refl);
+
+    return { mesh, geo, mat, frameGeo, frameMat, refl };
   });
 }
 
@@ -2149,6 +1924,8 @@ function _closeExhibit() {
   if (exhibitPlanes) {
     exhibitPlanes.forEach(p => {
       scene.remove(p.mesh);
+      mirror.remove(p.refl);
+      _mirrorPairs.splice(_mirrorPairs.findIndex(m => m[1] === p.refl), 1);
       p.geo.dispose();
       p.mat.dispose();
       p.frameGeo.dispose();
@@ -2204,28 +1981,59 @@ let _mobileAcc = 0;
 const _MOBILE_TARGET = 1 / 60;
 // Per-frame counter for the throttled minimap redraw
 let _mmFrame   = 0;
-// Cached room-light level — lets the floater beam/spot opacities skip their writes when
-// the reveal level is steady (the common case during free roam after reveal completes).
-let _lastRoomLight = -1;
 // Cached per-frame DOM state — only touch the DOM when the value actually changes.
 let _promptLastX = -1, _promptLastY = -1;
 let _keySpaceActive = false;
 
 // ── ADAPTIVE RESOLUTION SCALING ──
-// Measures the interval between processed frames and nudges the render DPR up/down
-// to stay at ~60fps: lower fast when we drop frames, raise gently when steady.
+// Resolution is a last resort, not a dial: changing it reallocates the framebuffer, which is itself a
+// dropped-frame burst. So the governor judges the MEDIAN of a window (one hitch can't trigger it),
+// wants two slow windows in a row, jumps straight to a resolution that should fit, and remembers it.
+// It climbs back only while the visitor is standing still.
 let _lastFrameTs = performance.now();
-let _emaFrameMs  = 1000 / 60;
-let _drsFrame    = 0;
-const _DRS_INTERVAL = 20; // evaluate ~three times per second — corrects a dip quickly
-// The first processed frame runs only after shader compile + the deferred floater-texture
-// build, so its elapsed interval is huge and would spike the average. Discard that gap and
-// hold DPR steady for a short settle window — otherwise the governor misreads the load-in
-// as a slow device and drops resolution, and each change reallocates the framebuffer (a
-// visible hitch) right as the scene is revealed.
+const _GOV_N = 40;
+const _govMs = new Float32Array(_GOV_N);
+let _govI = 0, _govSlow = 0, _govFast = 0;
+let _dprRetryAt = 0;
+let _warmupUntil = 0;             // no judgement before this (boot, welcome card dismissal)
 let _firstLoopFrame = true;
-let _warmupUntil    = 0;
-let _emaReset       = false; // reset the frame-time average once, when the settle window ends
+function _govern(ms, now) {
+  _govMs[_govI++] = ms;
+  if (_govI < _GOV_N) return;
+  _govI = 0;
+  const med = _govMs.sort()[_GOV_N >> 1];
+  if (med > 20) {
+    _govFast = 0;
+    if (++_govSlow < 2 || curDPR <= MIN_DPR) return;
+    _govSlow = 0;
+    curDPR = _dprCeil = Math.max(MIN_DPR, Math.min(curDPR - 0.15, curDPR * Math.sqrt(15 / med)));
+    _dprRetryAt = now + 60000;
+    _applyDPR();
+  } else {
+    _govSlow = 0;
+    if (curDPR >= MAX_DPR || now < _dprRetryAt || ++_govFast < 6 || _idleT < 1) return;
+    _govFast = 0;
+    curDPR = Math.min(MAX_DPR, curDPR + 0.25);
+    _dprRetryAt = now + 20000;
+    if (curDPR >= MAX_DPR) _dprCeil = MAX_DPR;
+    _applyDPR();
+  }
+}
+// Behind the splash: time real frames to the GPU's last pixel and pick a resolution that fits.
+function _calibrateDPR() {
+  const gl = renderer.getContext(), px = new Uint8Array(4);
+  const done = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  renderer.render(scene, camera); done();                 // first draw uploads the geometry
+  const t0 = performance.now();
+  for (let i = 0; i < 4; i++) renderer.render(scene, camera);
+  done();
+  const ms = (performance.now() - t0) / 4;
+  if (ms > 13 && curDPR > MIN_DPR) {
+    curDPR = _dprCeil = Math.max(MIN_DPR, curDPR * Math.sqrt(11 / ms));
+    _dprRetryAt = performance.now() + 30000;
+    _applyDPR();
+  }
+}
 // Re-applying the same pixel ratio + size still reallocates the WebGL drawing
 // buffer in most browsers, which shows up as a one-frame hitch. Opening/closing
 // an exhibit calls this every time, so skip the resize when nothing actually
@@ -2240,8 +2048,10 @@ function _applyDPR(force) {
   _lastAppliedDPR = curDPR;
   _lastAppliedW = w;
   _lastAppliedH = h;
-  renderer.setPixelRatio(curDPR);
-  renderer.setSize(w, h);
+  // One call = one reallocation; setPixelRatio() + setSize() would each resize the canvas.
+  renderer.setDrawingBufferSize(w, h, curDPR);
+  renderer.domElement.style.width = w + 'px';
+  renderer.domElement.style.height = h + 'px';
 }
 
 // (tutorial handles initial guidance)
@@ -2548,6 +2358,8 @@ const core = {
   CRATE_DIST, OPEN_DUR: CRATE_OPEN_DUR, CLOSE_DUR: CRATE_CLOSE_DUR, EXHIBIT_DPR,
   // registry
   registerExhibit,
+  // geometry helper — BoxGeometry with softened edges
+  parts,
   // texture / scheduling helpers
   initTex: _initTex,
   cardTextHotspot: _cardTextHotspot,
@@ -2556,7 +2368,9 @@ const core = {
   drawInstagramGlyph: _drawInstagramGlyph,
   drawGlobeGlyph: _drawGlobeGlyph,
   buildInfoCardPortrait: _buildInfoCardPortrait,
-  scheduleIdle: _scheduleIdle,
+  scheduleIdle: _scheduleIdle, registerPrebuild, sculpt, loadPhotoTex: _loadPhotoTex,
+  // Compile + upload a detached model ahead of its first showing (see world/warm.js).
+  warm: (roots, opts) => _warmer.warm(roots, opts),
   showToast,
   // floater + exhibition lifecycle services
   setFloaterVisible: _setFloaterVisible,
@@ -2564,7 +2378,7 @@ const core = {
   setTriggerFloater(fl) { exhibitTriggerFloater = fl; },
   disposeObject3D: _disposeCrateObject,
   // resolution boost while an exhibition is on screen
-  beginExhibitDPR() { _savedDPR = curDPR; curDPR = EXHIBIT_DPR; _applyDPR(); },
+  beginExhibitDPR() { _savedDPR = curDPR; curDPR = Math.min(EXHIBIT_DPR, _dprCeil); _applyDPR(); },
   endExhibitDPR()   { curDPR = _savedDPR; _applyDPR(); },
   // shared interaction cooldown + HUD
   setCD(v) { iCD = v; },
@@ -2593,76 +2407,17 @@ const _exhibitCtx = { dt: 0, t: 0, eEdge: false, escEdge: false, iCD: 0, setCD: 
 
 export { core, registerExhibit };
 
-// ── BOOT-COMPILE HELPERS (see start()) ──
-// renderer.compile() (the vendored three.min.js implementation) walks the scene with
-// traverseVisible, so anything invisible at boot is skipped entirely — its program never
-// compiles and its texture never uploads. Floaters 1..N start hidden (see the
-// _setFloaterVisible(f,false) loop above) and the exhibit photo/frame plane materials don't
-// even exist yet (built at first _openExhibit). Both fixes below force the relevant objects
-// temporarily visible / temporarily present for one compile call, then undo it — all behind
-// the splash veil, before the first painted frame.
-
-// Fix: force floaters 1..N visible for the compile call, then restore their EXACT prior
-// visibility. Deliberately does NOT call _setFloaterVisible() to flip them back — that helper
-// also writes f._hidden, which the light pool + trigger targeting depend on; toggling it twice
-// here would be harmless today (they're always hidden at this point) but would silently break
-// if boot order ever changes, so we touch only the same five flags _setFloaterVisible manages
-// (mesh/aura/ring/fShadow/beamCone/floorSpot) and nothing else (e.g. seenHalo is left alone,
-// same as _setFloaterVisible leaves it alone).
-function _bootShowHiddenFloaters() {
-  const prior = [];
-  for (let i = 1; i < floaters.length; i++) {
-    const f = floaters[i];
-    prior.push({
-      f,
-      mesh: f.mesh.visible, aura: f.aura.visible, ring: f.ring.visible, fShadow: f.fShadow.visible,
-      beamCone: f.beamCone ? f.beamCone.visible : undefined,
-      floorSpot: f.floorSpot ? f.floorSpot.visible : undefined,
-    });
-    f.mesh.visible = true;
-    f.aura.visible = true;
-    f.ring.visible = true;
-    f.fShadow.visible = true;
-    if (f.beamCone) f.beamCone.visible = true;
-    if (f.floorSpot) f.floorSpot.visible = true;
-  }
-  return prior;
-}
-function _bootRestoreHiddenFloaters(prior) {
-  for (const p of prior) {
-    p.f.mesh.visible = p.mesh;
-    p.f.aura.visible = p.aura;
-    p.f.ring.visible = p.ring;
-    p.f.fShadow.visible = p.fShadow;
-    if (p.f.beamCone) p.f.beamCone.visible = p.beamCone;
-    if (p.f.floorSpot) p.f.floorSpot.visible = p.floorSpot;
-  }
-}
-
-// Fix: mirror the two exhibit-panel MeshBasicMaterial variants from _openExhibit EXACTLY
-// (map/side/toneMapped/transparent/alphaTest/depthWrite all change the compiled program) on a
-// pair of throwaway 1x1 planes, compile them once, then remove + dispose everything — the
-// programs stay cached in the renderer after the objects are gone.
-function _bootCompilePanelVariants() {
+// ── BOOT WARM-UP ── compiles everything in the scene plus the photo-panel material, which has no
+// mesh until the first gallery opens. The warmer keeps the programs alive between openings.
+const _warmer = createWarmer(renderer, scene, camera);
+function _bootWarm() {
   const cv = document.createElement('canvas');
   cv.width = cv.height = 1;
-  const dummyTex = new THREE.CanvasTexture(cv);
-  const geo = new THREE.PlaneGeometry(1, 1);
-  // Photo plane material — matches _openExhibit's `mat` exactly.
-  const photoMat = new THREE.MeshBasicMaterial({ map: dummyTex, side: THREE.DoubleSide, toneMapped: false, transparent: true, opacity: 0 });
-  // Frame plane material — matches _openExhibit's `frameMat` exactly.
-  const frameMat = new THREE.MeshBasicMaterial({ map: dummyTex, transparent: true, side: THREE.DoubleSide, depthWrite: false, alphaTest: 0.01, opacity: 0 });
-  const photoMesh = new THREE.Mesh(geo, photoMat);
-  const frameMesh = new THREE.Mesh(geo, frameMat);
-  scene.add(photoMesh, frameMesh);
-  return { photoMesh, frameMesh, geo, photoMat, frameMat, dummyTex };
-}
-function _bootDisposePanelVariants(h) {
-  scene.remove(h.photoMesh, h.frameMesh);
-  h.geo.dispose();
-  h.photoMat.dispose();
-  h.frameMat.dispose();
-  h.dummyTex.dispose();
+  // Matches _openExhibit's `mat` (map / side / toneMapped all change the compiled program).
+  const photo = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+    map: new THREE.CanvasTexture(cv), side: THREE.DoubleSide, toneMapped: false, transparent: true }));
+  _warmer.warm([scene, photo], { draw: false });
+  parts.warmStudio(renderer, _warmer);
 }
 
 // Called by js/main.js after every exhibition module has registered itself.
@@ -2692,34 +2447,38 @@ export function start() {
       setTimeout(() => _elSplash.remove(), 500); // after the 0.45s opacity fade
     }
   };
-  // Two rAFs let the black page + splash paint, then compile every material once (cheap now that
-  // the scene is down to a handful of lights) so the first painted frame and the later room reveal
-  // are both hitch-free, and start the loop.
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    // Force the still-hidden floaters (1..N) and the not-yet-built exhibit panel materials into
-    // the compile pass — otherwise their programs cold-compile on _revealFloaters()/first open
-    // instead of here, behind the splash (see the helpers above start()).
-    const _bootFloaterVis = _bootShowHiddenFloaters();
-    const _bootPanelHandles = _bootCompilePanelVariants();
-    try { renderer.compile(scene, camera); } catch (e) {}
-    _bootRestoreHiddenFloaters(_bootFloaterVis);
-    _bootDisposePanelVariants(_bootPanelHandles);
-    // compile() only builds shader programs — it doesn't upload textures. Each hidden floater's
-    // emissive map is a CanvasTexture (never loaded async, so nothing else would trigger this
-    // upload) — force it onto the GPU now instead of on the reveal frame. Aura/ring/shadow discs
-    // use flat colors or a texture already uploaded via floater 0 (always visible), so they need
-    // no extra work here.
-    for (let i = 1; i < floaters.length; i++) _initTex(floaters[i].mesh.material.emissiveMap);
+  // Everything slow happens here, while the splash is up anyway (1–2 s): compile the
+  // room, then build as many of the bespoke models as fit. Each stage yields a frame so the splash
+  // keeps painting; whatever doesn't fit drains later from animate().
+  const _spent = () => performance.now() - _bootT0;
+  const _nextFrame = () => new Promise(r => requestAnimationFrame(r));
+  (async () => {
+    await _nextFrame(); await _nextFrame();
+    _bootWarm();
+    _initTutPreview();                                       // its own GL context, so it can overlap
+    // The canvas-drawing steps run while the driver compiles; the first one to need the renderer waits.
+    const _tut = _tutPreview.warmer;
+    let _slice = performance.now(), _more = true;
+    while (_spent() < 3000 && (_more || _warmQueue.length || _warmer.pending() || _tut.pending())) {
+      if (_warmer.unlinked()) _warmer.tick();                // get the driver's threads busy first
+      else if (_tut.unlinked()) _tut.tick();
+      else if (!_runWarm() && !(_more = _more && _runPrebuildStep())) { _warmer.tick(); _tut.tick(); }
+      if (performance.now() - _slice > 24 || (!_more && !_warmQueue.length && !_warmer.busy() && !_tut.busy())) { await _nextFrame(); _slice = performance.now(); }
+    }
+    _warmer.flush();
+    _calibrateDPR();
     animate();
-    // Reveal once the splash has been up ~1s (its bar fills over ~1.05s) and frames are painting.
-    const _tick = () => {
-      if (performance.now() - _bootT0 >= 1050) _reveal();
-      else requestAnimationFrame(_tick);
-    };
-    requestAnimationFrame(_tick);
-  }));
+    // Lift the splash only once a few frames in a row have landed on time.
+    for (let good = 0, last = performance.now(), end = last + 400; (good < 4 && last < end) || _spent() < 1050;) {
+      await _nextFrame();
+      const now = performance.now();
+      good = now - last < 21 ? good + 1 : 0;
+      last = now;
+    }
+    _reveal();
+  })();
   // Safety: never let the splash stick even if the warm-up stalls.
-  setTimeout(_reveal, 4000);
+  setTimeout(_reveal, 7000);
 }
 
 function animate() {
@@ -2747,31 +2506,14 @@ function animate() {
   const _nowTs = performance.now();
   if (_firstLoopFrame) {
     _firstLoopFrame = false;
-    _lastFrameTs = _nowTs;          // discard the warm-up gap so it can't spike the average
+    _lastFrameTs = _nowTs;
     _warmupUntil = _nowTs + 1500;   // let the frame rate settle before judging the device
   }
-  _emaFrameMs = _emaFrameMs * 0.9 + (_nowTs - _lastFrameTs) * 0.1;
+  const _frameMs = _nowTs - _lastFrameTs;
   _lastFrameTs = _nowTs;
-  // Paused while an exhibit is open so an FPS dip can't claw back card resolution, during the
-  // initial settle window so load-in cost can't trigger a spurious DPR drop, and while the welcome
-  // card is open — the reveal is a second load-in burst (welcome's own renderer + texture warm-ups)
-  // long after the cold-start window, so judging it would drop resolution then climb back (a visible
-  // "throttle, then stabilise"). _dismissWelcome re-arms _warmupUntil so it re-judges on fresh frames.
-  if (_nowTs >= _warmupUntil && !exhibitPhase && !activeExhibit && !_welcomeOpen && ++_drsFrame >= _DRS_INTERVAL) {
-    _drsFrame = 0;
-    // First judgement after the settle window: discard the average accumulated during cold-start
-    // (module eval + shader compile + first GPU-warmed frames) so those one-time slow frames
-    // can't be misread as a slow device and back resolution off — which on a hi-DPI display left
-    // the intro rendering at half-res for several seconds before climbing back. Judge only on
-    // post-settle frames.
-    if (!_emaReset) { _emaReset = true; _emaFrameMs = 1000 / 60; }
-    const fps = 1000 / _emaFrameMs;
-    if (fps < 54 && curDPR > MIN_DPR) {            // dropping frames — back off resolution fast
-      curDPR = Math.max(MIN_DPR, curDPR - 0.2); _applyDPR();
-    } else if (fps > 58.5 && curDPR < MAX_DPR) {   // steady 60 — climb back toward max
-      curDPR = Math.min(MAX_DPR, curDPR + 0.2); _applyDPR();
-    }
-  }
+  // Paused while an exhibit or the welcome card is open, and through the settle windows around them.
+  if (_nowTs >= _warmupUntil && !exhibitPhase && !activeExhibit && !_welcomeOpen) _govern(_frameMs, _nowTs);
+  else _govI = _govSlow = 0;
 
   _fwd.set(Math.sin(yaw), 0, Math.cos(yaw));
   _rgt.set(-Math.cos(yaw), 0, Math.sin(yaw));
@@ -2829,24 +2571,29 @@ function animate() {
   focusDimT += (_wantFocusDim - focusDimT) * Math.min(1, dt * 5.5);
   const _roomLight = _rSmooth * (1 - focusDimT * 0.94);
   ambientLight.intensity    = _roomLight * 0.15;
-  beamLight.intensity       = Math.max(0, 1 - _rSmooth * 2.5) * 6.0 * (1 - focusDimT);
-  beamCone.material.opacity = Math.max(0, 1 - _rSmooth * 2.5) * BEAM_CONE_OPACITY * (1 - focusDimT);
   scene.fog.density         = FOG_BASE + focusDimT * 0.11;
 
-  // Beam fade-in is folded into the single floater pass below. Track whether the reveal
-  // level actually changed so those beam writes can be skipped once the room is steady.
-  const _roomLightChanged = Math.abs(_roomLight - _lastRoomLight) > 1e-4;
-  _lastRoomLight = _roomLight;
+  U.uTime.value   = t;
+  U.uReveal.value = _roomLight;
+  U.uWave.value   = roomRevealed ? revealT : 0;
+  U.uFogD.value   = scene.fog.density;
+  U.uOrbPos.value.set(player.position.x, 0.55, player.position.z);
+  _hall.lampMat.opacity = _roomLight * 0.55;
+
 
   const _orbDim = 1 - focusDimT * 0.82;
   orbLight.intensity    = (12.0 + Math.sin(t*2.4)*1.2) * _orbDim;
   fillLight.intensity   = (0.45 + Math.sin(t*1.8+1)*0.06) * _orbDim;
   featherLight.intensity= (0.15 + Math.sin(t*1.3+2)*0.02) * _orbDim;
 
+  U.uOrbI.value = _orbDim * (1 + Math.sin(t*2.4) * 0.06);
+  _orbMirror.position.set(player.position.x, orbMesh.position.y, player.position.z);
+  _orbMirror.scale.copy(orbMesh.scale);
+
   // Blob shadow follows orb
   blobShadow.position.x = player.position.x;
   blobShadow.position.z = player.position.z;
-  blobShadow.material.opacity = 0.72 - Math.sin(t*2.7)*0.08;
+  blobShadow.material.opacity = 0.22 - Math.sin(t*2.7)*0.03;
 
   // Waypoint arrow — hovers above the orb during tutorial stage 3, pointing at the central welcome
   // object (floater 0) so the visitor knows where to head. Fades in while that step is active, out
@@ -2863,9 +2610,9 @@ function animate() {
         const _wtx = floaters[0].mesh.position.x, _wtz = floaters[0].mesh.position.z;
         _wayArrowGroup.position.set(player.position.x, 1.32 + Math.sin(t * 2.2) * 0.06, player.position.z);
         _wayArrowGroup.rotation.y = Math.atan2(_wtx - player.position.x, _wtz - player.position.z);
-        _wayArrowMat.emissiveIntensity = (1.5 + Math.sin(t * 3.4) * 0.4) * _wayOpacity;
+        _wayArrowMat.emissiveIntensity = (0.7 + Math.sin(t * 3.4) * 0.2) * _wayOpacity;
         _wayArrowMat.opacity = _wayOpacity;
-        _wayAuraMat.opacity = 0.5 * _wayOpacity;
+        _wayAuraMat.opacity = 0.12 * _wayOpacity;
       }
     }
   }
@@ -2908,11 +2655,6 @@ function animate() {
     f.fShadow.position.x = f.mesh.position.x;
     f.fShadow.position.z = f.mesh.position.z;
     f.fShadow.material.opacity = 0.4 - floatY * 0.8;
-    if (f.floorSpot) { // mobile fake-beam floor disc tracks the floater
-      f.floorSpot.position.x = f.mesh.position.x;
-      f.floorSpot.position.z = f.mesh.position.z;
-    }
-
     // Seen-marker eye: hovers above visited exhibits so they're spottable from across the room.
     // Hidden until the piece is opened (f._seen) — and hidden again while ANY exhibition is open
     // (activeExhibit), so an eye never floats over the dimmed room behind an open exhibit.
@@ -2923,27 +2665,27 @@ function animate() {
       } else {
         f._haloFade = Math.min(1, (f._haloFade || 0) + dt * 1.6);
         h.visible = true;
-        h.position.set(f.mesh.position.x, f.mesh.position.y + 0.7, f.mesh.position.z);
+        h.position.set(f.mesh.position.x, f.mesh.position.y + 0.85, f.mesh.position.z);
         const pulse = 0.6 + Math.sin(t * 1.6 + f.phase) * 0.18;
         h.material.opacity = f._haloFade * pulse * _rSmooth;
       }
     }
 
-    // Beam fade-in with the reveal — skipped once the reveal is steady. The cone shaft (every
-    // floater) and the mobile floor disc fade here; the desktop floor-splash SpotLights are driven
-    // by the shared pool below.
-    if (_roomLightChanged && fi !== 0) {
-      f.beamCone.material.opacity = _roomLight * BEAM_CONE_OPACITY;
-      if (f.floorSpot) f.floorSpot.material.opacity = _roomLight * BEAM_FLOOR_SPOT_OPACITY;
-    }
+    // Light shaft + the pool it throws on the floor. The centre beam burns before the room is
+    // revealed, then settles; the pool stays up (softer) under an exhibit opened at that station.
+    const _beam = fi === 0 ? Math.max(0.45, 1 - _rSmooth * 0.55) * (1 - focusDimT) : _roomLight;
+    f.beamCone.material.uniforms.uI.value = _beam * BEAM_CONE_I;
+    U.uBeamI.value[fi] = fi !== 0 && f._hidden ? (roomRevealed ? _rSmooth * 0.9 : 0) : _beam;
 
     const dx=player.position.x-f.mesh.position.x, dz=player.position.z-f.mesh.position.z;
     const dist2=dx*dx+dz*dz;
     // Only sqrt when within influence radius (dist < 5 → dist2 < 25); saves 9 sqrts/frame when far
     const prox=dist2<25 ? Math.max(0,1-Math.sqrt(dist2)/5) : 0;
-    f.mesh.material.emissiveIntensity = (1.4 + prox * 3.2) * _rSmooth;
-    f.aura.material.opacity = (0.07 + prox * 0.15) * _rSmooth;
-    f.ring.material.opacity  = (0.36 + prox * 0.28) * _rSmooth;
+    const _lit = fi === 0 ? Math.max(0.7, _rSmooth) : _rSmooth;   // the centre piece is spotlit from the start
+    f.mesh.material.uniforms.uVis.value  = _lit;
+    f.mesh.material.uniforms.uGlow.value = 0.8 + prox * 1.1;
+    f.metal.uniforms.uVis.value = _lit * (0.8 + prox * 0.4);
+    f.aura.material.opacity = (0.07 + prox * 0.12) * _lit;
     f._lightI = (0.9 + prox * 2.2) * _rSmooth;  // consumed by the shared point-light pool (all platforms)
     f._dist2  = dist2;
 
@@ -2961,7 +2703,7 @@ function animate() {
         // _drainWarmQueue) so a player walking straight at an exhibit still gets it pre-built
         // instead of paying the ~400ms synchronously at open. Guarded so it's a one-time flag
         // write, not a per-frame one, once the player is within range.
-        else if (!f._photoSpec._cardUrgent) f._photoSpec._cardUrgent = true;
+        else if (!f._photoSpec._cardUrgent) { f._photoSpec._cardUrgent = true; _promotePhotos(f._photoSpec.textures); }
       }
       // Generic one-shot preload hook any exhibit can attach to its floater (e.g. the CRT
       // pre-builds its model + textures on approach so its first open is hitch-free).
@@ -2986,7 +2728,7 @@ function animate() {
 
   // Drive the shared light pools from the nearest floaters collected above (all platforms). The
   // point pool gives each nearby floater its proximity glow; the desktop spot pool adds the beam
-  // floor-splash for the nearest few (floater 0 keeps its own central beamLight, so it's skipped).
+  // floor-splash for the nearest few (floater 0 has no exhibit to light, so it's skipped).
   for (let i = 0; i < _poolLights.length; i++) {
     const pl = _poolLights[i];
     const f  = _poolNearest[i];
@@ -3134,7 +2876,9 @@ function animate() {
     const f=near.ref;
     const def = !activeExhibit ? _exhibitByFloaterRef.get(f) : null;
     if (def) {
+      _warmer.flush();   // anything still compiling must be complete before it is drawn
       def.open(player.position.x, player.position.z, yaw);
+      _warmer.flush();   // …including anything open() had to build on the spot
       activeExhibit = def;
       _markExhibitSeen(def);
       iCD = 0.5;
@@ -3208,7 +2952,12 @@ function animate() {
         p.mesh.material.opacity = Math.max(0, 1 - s * 1.2);
         p.mesh.visible = p.mesh.material.opacity > 0.04;
       });
-      if (exhibitFocusT >= 1) { exhibitFocusPhase = 'focused'; _showExhibitFocusHints(); }
+      if (exhibitFocusT >= 1) {
+        exhibitFocusPhase = 'focused'; _showExhibitFocusHints();
+        // Native resolution for the 1:1 reading view, set once the picture has come to rest: the
+        // reallocation would otherwise land in the middle of the zoom.
+        if (curDPR !== EXHIBIT_FOCUS_DPR) { curDPR = EXHIBIT_FOCUS_DPR; _applyDPR(); }
+      }
     } else if (exhibitFocusPhase === 'switching') {
       const fromMesh = exhibitPlanes[exhibitFocusIdx].mesh;
       const toMesh = exhibitPlanes[exhibitFocusSwitchTo].mesh;
@@ -3328,7 +3077,7 @@ function animate() {
         const s       = lt * lt * (3 - 2 * lt);
         p.mesh.scale.setScalar(EXHIBIT_OPEN_SCALE0 + s * (1 - EXHIBIT_OPEN_SCALE0));
         p.mat.opacity = s;       // fade the photo in
-        p.frameMat.opacity = s;  // and its frame
+        p.frameMat.uniforms.opacity.value = s;  // and its frame
       }
       if (exhibitT >= 1) {
         exhibitPhase = 'open';
@@ -3337,7 +3086,7 @@ function animate() {
         for (let i = 0; i < exhibitPlanes.length; i++) {
           exhibitPlanes[i].mat.transparent = false;
           exhibitPlanes[i].mat.opacity = 1;
-          exhibitPlanes[i].frameMat.opacity = 1;
+          exhibitPlanes[i].frameMat.uniforms.opacity.value = 1;
         }
         _showExhibitHint();
       }
@@ -3349,7 +3098,7 @@ function animate() {
         p.mesh.scale.setScalar(EXHIBIT_OPEN_SCALE0 + s * (1 - EXHIBIT_OPEN_SCALE0));
         p.mat.transparent = true; // fade the photo out to match the open
         p.mat.opacity = s;
-        p.frameMat.opacity = s;
+        p.frameMat.uniforms.opacity.value = s;
       }
       if (exhibitT <= 0) _closeExhibit();
     }
@@ -3358,6 +3107,7 @@ function animate() {
   const _wantKeyHint = !!(near.ref && !activeExhibit) || exhibitCanFocus || !!activeExhibit?.wantsHint?.();
   if (_wantKeyHint !== _keySpaceActive) { _elKeySpace.classList.toggle('active', _wantKeyHint); _keySpaceActive = _wantKeyHint; }
 
+  _syncMirror();
   renderer.render(scene, camera);
   _tickTutPreview();
   _tickWelcomeFloaters();
@@ -3406,6 +3156,9 @@ const MM_SCALE = MM_SIZE / MM_WORLD;
 const MM_CX    = MM_SIZE / 2;
 const MM_CY    = MM_SIZE / 2;
 const MM_R     = MM_SIZE / 2 - 1;
+const _MM_C     = WALL_DIAG * Math.SQRT2 - WALL_AXIS;
+const _MM_WALLS = [[WALL_AXIS, _MM_C], [_MM_C, WALL_AXIS], [-_MM_C, WALL_AXIS], [-WALL_AXIS, _MM_C],
+                   [-WALL_AXIS, -_MM_C], [-_MM_C, -WALL_AXIS], [_MM_C, -WALL_AXIS], [WALL_AXIS, -_MM_C]];
 
 // Per-floater dot colours are constant — build the rgba strings once instead of
 // allocating 18 template strings every redraw.
@@ -3479,9 +3232,9 @@ function drawMinimap() {
   // Room boundary
   ctx.strokeStyle = 'rgba(255,200,100,0.12)';
   ctx.lineWidth = 1;
-  const [bx0, by0] = toMM(-23, -23);
-  const [bx1, by1] = toMM( 23,  23);
-  ctx.strokeRect(bx0, by0, bx1 - bx0, by1 - by0);
+  ctx.beginPath();                                   // the octagonal hall
+  for (let i = 0; i < 8; i++) { const p = _MM_WALLS[i]; ctx.lineTo(...toMM(p[0], p[1])); }
+  ctx.closePath(); ctx.stroke();
 
   // Floater dots — colours precomputed once (see _mmDotFill/_mmDotCore)
   floaters.forEach((f, i) => {

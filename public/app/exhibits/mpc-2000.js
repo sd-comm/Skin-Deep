@@ -8,12 +8,10 @@
 //
 // Unlike the CRT (a vertical front face), the MPC is a tabletop device: all the detail
 // lives on its top surface, so the whole unit is tilted back toward the player like a
-// console. Most of the busy silkscreen — branding, section labels, and the dozens of
-// small flush buttons — is BAKED into a single canvas "faceplate" texture (drawn with
-// relief shading so the buttons read as raised). Only the genuinely tactile parts are
-// real geometry: the 16 drum pads, the big data wheel, the two knobs, the volume slider
-// cap, and the emissive LCD. This keeps the silhouette recognizable while the draw-call
-// and geometry cost stays close to the CRT's.
+// console. Everything tactile — shell, wrist rest, hinged display,
+// every key, the knobs, fader, vent and pads — is real geometry built from core.parts and
+// merged by material, so the whole unit is only a handful of draw calls. The silkscreen
+// lettering is one transparent ink sheet, reused as decals on the panel, keys and pad deck.
 //
 // Self-contained — it talks to the rest of the app only through the imported `core`
 // surface and registers itself via core.registerExhibit().
@@ -38,7 +36,6 @@ const MPC = {
   _built: false,
   faceTex: null,    // baked top-surface faceplate (branding + labels + flush buttons)
   screenTex: null,  // LCD emissive map
-  grilleTex: null,  // speaker-grille slats
   haloTex: null,    // soft glowing ring drawn around the pad section
   screenMat: null,  // kept so update() can flicker the LCD emissive
   section: null,    // THREE.Group: deck + 16 pads + halo, lifts out into focus
@@ -122,7 +119,7 @@ function _warmMpcConnections() {
 }
 
 // Prime the browser cache with the pad thumbnails during idle time so the poster paints with
-// zero delay on press. One image per idle tick (mirrors vinyl's _preloadVinylAssets chain) so
+// zero delay on press. One image per idle tick so
 // it never competes with the frame budget. Runs once per session.
 function _preloadMpcThumbs(i = 0) {
   if (i === 0) { if (_mpcThumbsQueued) return; _mpcThumbsQueued = true; }
@@ -233,120 +230,66 @@ function _rr(x, cx, cy, w, h, r) {
   x.closePath();
 }
 
-// Baked button with a top highlight + bottom shadow so it reads as raised under the
-// flat room light (these are texture-only; no geometry).
-function _bakeBtn(x, cx, cy, w, h, fill) {
-  _rr(x, cx - 1, cy - 1, w + 2, h + 2, 5); x.fillStyle = 'rgba(0,0,0,0.55)'; x.fill();   // dark inset frame (separates from body)
-  _rr(x, cx, cy + 2, w, h, 4);   x.fillStyle = 'rgba(0,0,0,0.45)'; x.fill();             // drop shadow
-  _rr(x, cx, cy, w, h, 4);       x.fillStyle = fill;              x.fill();              // face
-  _rr(x, cx + 1, cy + 1, w - 2, h * 0.42, 3); x.fillStyle = 'rgba(255,255,255,0.38)'; x.fill(); // top sheen
-}
-
-// ── Faceplate: the entire top graphic baked once ──
+// ── Panel artwork ── one transparent sheet of silkscreen ink. The panel, the pad deck and every
+// key top are decals cut from this same sheet, so all the lettering costs a single texture.
+const KEYPAD = [['7', '8', '9'], ['4', '5', '6'], ['1', '2', '3'], ['SHIFT', '0', 'ENTER']];
+const TRANSPORT = ['REC', 'OVER DUB', 'STOP', 'PLAY', 'PLAY START'];
 function makeMpcFaceTex() {
-  const CW = 1024, CH = Math.round(1024 * (D / W));   // match the W×D plane aspect
-  const c = document.createElement('canvas'); c.width = CW; c.height = CH;
-  const x = c.getContext('2d');
+  const SS = 2, CW = 1024, CH = Math.round(1024 * (D / W));   // authored at 1024, rasterised at 2×
+  const c = document.createElement('canvas'); c.width = CW * SS; c.height = CH * SS;
+  const x = c.getContext('2d'); x.scale(SS, SS);
   const U = u => u * CW, V = v => v * CH;
-  // Higher-contrast palette: lighter body + near-black ink so the silkscreen reads clearly
-  // even at the dimmed exhibition light level.
-  const body = '#d4cfc1', ink = '#171511', faint = '#403e37', cream = '#e0d8c4', red = '#c22f4d';
-
-  // Base body + faint vertical sheen
-  x.fillStyle = body; x.fillRect(0, 0, CW, CH);
-  for (let i = 0; i < CW; i += 3) { x.fillStyle = 'rgba(255,255,255,0.015)'; x.fillRect(i, 0, 1, CH); }
-
-  // Raised pad deck (right) + pad-bank sub-panel — baked tone; pad meshes sit on top.
-  x.fillStyle = '#b7bcc4'; _rr(x, U(0.545), V(0.40), U(0.43), V(0.44), 12); x.fill();
-  x.fillStyle = '#adb1b8'; _rr(x, U(0.468), V(0.565), U(0.078), V(0.235), 6); x.fill();
-
-  x.textBaseline = 'middle';
+  const ink = '#0f0e0c', red = '#a8213c', pale = '#d9d4c6';
+  const text = (s, u, v, font, col = ink, align = 'center') => {
+    x.fillStyle = col; x.font = font; x.textAlign = align; x.textBaseline = 'middle'; x.fillText(s, U(u), V(v));
+  };
+  const rule = (u0, v0, u1, v1, w = 1, col = ink) => {
+    x.strokeStyle = col; x.lineWidth = w; x.beginPath(); x.moveTo(U(u0), V(v0)); x.lineTo(U(u1), V(v1)); x.stroke();
+  };
 
   // ── Branding ──
-  x.fillStyle = red; x.font = 'italic 900 32px Arial'; x.textAlign = 'left';
-  const _logoX = U(0.05);
-  x.fillText('SD', _logoX, V(0.06));
-  const _sdW = x.measureText('SD').width;                 // measured at the 32px logo font
-  x.font = 'italic 600 19px Georgia, serif';
-  x.fillText('professional', _logoX + _sdW + 8, V(0.066));
-  x.fillStyle = faint; x.font = '600 11px Arial';
-  x.fillText('INTEGRATED RHYTHM MACHINE', U(0.33), V(0.045));
-  x.fillText('16 BIT DRUM SAMPLER / MIDI SEQUENCER', U(0.33), V(0.075));
+  text('SD', 0.05, 0.06, 'italic 900 32px Arial', red, 'left');
+  const sdW = x.measureText('SD').width / CW;
+  text('professional', 0.05 + sdW + 0.008, 0.066, 'italic 600 19px Georgia, serif', red, 'left');
+  text('INTEGRATED RHYTHM MACHINE', 0.565, 0.045, '700 10px Arial', ink, 'left');
+  text('16 BIT DRUM SAMPLER / MIDI SEQUENCER', 0.565, 0.070, '600 9px Arial', ink, 'left');
+  text('SD', 0.63, 0.30, '900 italic 60px Arial', '#4b4841', 'left');
+  const nu = 0.63 + (x.measureText('SD').width + 10) / CW;
+  text('2000', nu, 0.30, '900 italic 60px Arial', ink, 'left');
+  x.fillStyle = red; x.fillRect(U(nu), V(0.34), x.measureText('2000').width, 4);
+  text('MIDI PRODUCTION CENTER', 0.63, 0.365, '700 15px Arial', ink, 'left');
 
-  x.font = '900 italic 60px Arial'; x.textAlign = 'left';
-  const _bx = U(0.63), _by = V(0.30);
-  x.fillStyle = '#7d7b76'; x.fillText('SD', _bx, _by);
-  const _numX = _bx + x.measureText('SD').width + 10;     // place "2000" right after "SD", no overlap
-  x.fillStyle = ink; x.fillText('2000', _numX, _by);
-  const _numW = x.measureText('2000').width;
-  x.fillStyle = red; x.fillRect(_numX, V(0.34), _numW, 4);
-  x.fillStyle = faint; x.font = '700 15px Arial';
-  x.fillText('MIDI PRODUCTION CENTER', _bx, V(0.365));
-
-  // ── LCD bezel backing (the emissive screen geometry overlays this) ──
-  x.fillStyle = '#0a0c10'; _rr(x, U(0.18), V(0.105), U(0.32), V(0.155), 6); x.fill();
-  x.fillStyle = '#cfcabd'; x.font = '700 11px Arial'; x.textAlign = 'center';
-  ['F1', 'F2', 'F3', 'F4', 'F5', 'F6'].forEach((s, i) => x.fillText(s, U(0.232 + i * 0.046), V(0.245)));
-
-  // F-button row (baked)
-  for (let i = 0; i < 6; i++) _bakeBtn(x, U(0.21 + i * 0.046), V(0.285), U(0.034), V(0.028), cream);
-
-  // ── Knob labels (knob geometry overlays the circles) ──
-  x.fillStyle = faint; x.font = '600 10px Arial'; x.textAlign = 'center';
-  x.fillText('MAIN VOLUME', U(0.10), V(0.15));
-  x.fillText('REC GAIN', U(0.10), V(0.26));
-
-  // ── Numeric keypad (baked) ──
-  const keys = [['7', '8', '9'], ['4', '5', '6'], ['1', '2', '3'], ['SHIFT', '0', 'ENTER']];
-  keys.forEach((row, ri) => row.forEach((k, ci) => {
-    const cu = 0.10 + ci * 0.072, cv = 0.40 + ri * 0.040;
-    _bakeBtn(x, U(cu) - U(0.028), V(cv) - V(0.013), U(0.056), V(0.026), cream);
-    x.fillStyle = ink; x.font = '700 ' + (k.length > 2 ? 8 : 11) + 'px Arial';
-    x.fillText(k, U(cu), V(cv));
-  }));
-
-  // ── Center cluster: data wheel + cursor labels ──
-  x.fillStyle = faint; x.font = '600 9px Arial';
-  x.fillText('DATA', U(0.30), V(0.425)); x.fillText('DIGIT', U(0.39), V(0.425));
-  // data-wheel base tone (cylinder overlays)
-  x.fillStyle = '#b0aca1'; x.beginPath(); x.arc(U(0.345), V(0.50), 60, 0, Math.PI * 2); x.fill();
-  x.fillStyle = faint; x.fillText('CURSOR', U(0.35), V(0.55));
-
-  // ── Note variation / slider (slider cap geometry overlays the track) ──
-  x.fillStyle = faint; x.font = '600 9px Arial';
-  x.fillText('NOTE', U(0.085), V(0.55)); x.fillText('VARIATION', U(0.085), V(0.565));
-  _bakeBtn(x, U(0.065), V(0.585), U(0.04), V(0.022), cream);
-  x.fillStyle = ink; x.fillText('AFTER', U(0.085), V(0.596));
-  x.fillStyle = '#5a584f'; _rr(x, U(0.083) - 4, V(0.625), 8, V(0.79) - V(0.625), 4); x.fill(); // track
-
-  _bakeBtn(x, U(0.175), V(0.60), U(0.06), V(0.026), cream);
-  _bakeBtn(x, U(0.255), V(0.60), U(0.05), V(0.026), cream);
-  x.fillStyle = ink; x.font = '700 9px Arial';
-  x.fillText('UNDO SEQ', U(0.205), V(0.613)); x.fillText('ERASE', U(0.28), V(0.613));
-
-  // ── Locate + transport rows (baked) ──
-  x.fillStyle = faint; x.font = '700 10px Arial'; x.fillText('LOCATE', U(0.30), V(0.655));
-  for (let i = 0; i < 5; i++) _bakeBtn(x, U(0.18 + i * 0.052), V(0.675), U(0.04), V(0.026), cream);
-  const trans = [['REC', red], ['OVER DUB', red], ['STOP', cream], ['PLAY', cream], ['PLAY START', cream]];
-  trans.forEach(([s, col], i) => {
-    _bakeBtn(x, U(0.18 + i * 0.052), V(0.745), U(0.04), V(0.032), col);
-    x.fillStyle = ink; x.font = '700 8px Arial'; x.fillText(s, U(0.20 + i * 0.052), V(0.79));
+  // ── Knob scales ──
+  [[0.205, 'MAIN VOLUME'], [0.345, 'REC GAIN']].forEach(([v, s]) => {
+    text(s, 0.10, v - 0.071, '700 9px Arial');
+    for (let i = 0; i <= 10; i++) {
+      const a = (0.75 + i * 0.15) * Math.PI, r0 = 33, r1 = i % 5 ? 37 : 41;
+      x.strokeStyle = ink; x.lineWidth = i % 5 ? 1 : 1.8; x.beginPath();
+      x.moveTo(U(0.10) + Math.cos(a) * r0, V(v) + Math.sin(a) * r0); x.lineTo(U(0.10) + Math.cos(a) * r1, V(v) + Math.sin(a) * r1); x.stroke();
+    }
   });
 
-  // ── Pad-bank column (baked) ──
-  x.fillStyle = ink; x.font = '700 9px Arial';
-  x.fillText('A', U(0.485), V(0.585)); x.fillText('B', U(0.525), V(0.585));
-  x.fillText('C', U(0.485), V(0.605)); x.fillText('D', U(0.525), V(0.605));
-  [['PAD BANK', 0.655], ['FULL LEVEL', 0.71], ['16 LEVELS', 0.765]].forEach(([s, v]) => {
-    _bakeBtn(x, U(0.483), V(v), U(0.05), V(0.024), cream);
-    x.fillStyle = ink; x.font = '700 8px Arial'; x.fillText(s, U(0.508), V(v - 0.018));
-  });
+  for (let i = 0; i < 6; i++) text('F' + (i + 1), 0.225 + i * 0.046, 0.289, '700 9px Arial');
+  KEYPAD.forEach((row, ri) => row.forEach((k, ci) =>
+    text(k, 0.10 + ci * 0.062, 0.425 + ri * 0.040, '700 ' + (k.length > 2 ? 8 : 12) + 'px Arial')));
 
-  // ── DRUMS + per-pad labels (pad meshes sit just below each label) ──
-  x.fillStyle = faint; x.font = '700 12px Arial'; x.fillText('DRUMS', U(0.745), V(0.41));
-  x.font = '600 8px Arial'; x.fillStyle = '#5f5d56';
+  text('DATA', 0.375, 0.392, '700 9px Arial'); text('CURSOR', 0.375, 0.552, '700 8px Arial');
+
+  // ── Note variation slider scale ──
+  text('NOTE', 0.083, 0.600, '700 8px Arial'); text('VARIATION', 0.083, 0.614, '700 8px Arial');
+  for (let i = 0; i <= 10; i++) { const v = 0.645 + i * 0.0145, l = i % 5 ? 0.008 : 0.013; rule(0.066 - l, v, 0.066, v); rule(0.100, v, 0.100 + l, v); }
+
+  text('UNDO SEQ', 0.205, 0.613, '700 8px Arial'); text('ERASE', 0.280, 0.613, '700 8px Arial');
+  text('SKIN DEEP', 0.5, 0.94, '700 15px Arial');
+  rule(0.18, 0.655, 0.255, 0.655); text('LOCATE', 0.304, 0.655, '700 9px Arial'); rule(0.352, 0.655, 0.428, 0.655);
+  ['<<', '<', 'GO TO', '>', '>>'].forEach((s, i) => text(s, 0.20 + i * 0.052, 0.690, '700 9px Arial'));
+  TRANSPORT.forEach((s, i) => text(s, 0.20 + i * 0.052, 0.800, '700 7.5px Arial'));
+
+  ['PAD BANK', 'FULL LEVEL', '16 LEVELS', 'NEXT SEQ'].forEach((s, i) => text(s, 0.500, 0.594 + i * 0.062, '700 7.5px Arial'));
+
+  // ── Pad deck lettering (pale, the deck is dark) ──
   [[13, 14, 15, 16], [9, 10, 11, 12], [5, 6, 7, 8], [1, 2, 3, 4]].forEach((row, ri) =>
-    row.forEach((n, ci) => x.fillText('PAD ' + n, U(0.595 + ci * 0.108), V(0.435 + ri * 0.108))));
+    row.forEach((n, ci) => text('PAD ' + n, 0.595 + ci * 0.108 - 0.044, 0.4125 + ri * 0.108, '700 9px Arial', pale, 'left')));
 
   return new THREE.CanvasTexture(c);
 }
@@ -371,18 +314,6 @@ function makeMpcScreenTex() {
   return new THREE.CanvasTexture(c);
 }
 
-// Speaker grille — horizontal slats (mirrors makeCrtGrilleTex).
-function makeMpcGrilleTex() {
-  const c = document.createElement('canvas'); c.width = 128; c.height = 80;
-  const x = c.getContext('2d');
-  x.fillStyle = '#bcb8ad'; x.fillRect(0, 0, 128, 80);
-  for (let y = 4; y < 80; y += 7) {
-    x.fillStyle = '#3a3833'; x.fillRect(8, y, 112, 3);
-    x.fillStyle = 'rgba(255,255,255,0.25)'; x.fillRect(8, y + 3, 112, 1);
-  }
-  return new THREE.CanvasTexture(c);
-}
-
 // Select halo — a soft amber glowing rounded-square ring with a transparent center,
 // so it reads as an outline around the pad (which shows through). Used additively.
 function makeMpcHaloTex() {
@@ -403,101 +334,167 @@ function makeMpcHaloTex() {
 }
 
 // Assemble the MPC from primitives. Built once, cached on MPC._model, reused across opens.
-function _buildMpc() {
+// A generator: each yield is a point where the build may pause for the next frame.
+function* _buildMpc() {
   const g = new THREE.Group();
 
-  // Materials (shared where repeated)
-  const bodyMat   = new THREE.MeshStandardMaterial({ color: 0xb7b3a8, roughness: 0.74, metalness: 0.06 });
-  const faceMat   = new THREE.MeshStandardMaterial({ map: MPC.faceTex, roughness: 0.7, metalness: 0.04 });
-  const bezelMat  = new THREE.MeshStandardMaterial({ color: 0x090b0f, roughness: 0.45, metalness: 0.08 });
+  const { Kit, loft, keycap, cushion, flutedKnob, screwHead, roundedBox, frameMoulding, studioEnv, paint } = core.parts;
+  const env = studioEnv(renderer);
+
+  // ── Materials ── satin shell, soft-touch keys, gloss black, turned metal; colour is per part.
+  const mats = {
+    shell: paint(renderer, 0.62, 0.05, 1.5),
+    key:   paint(renderer, 0.42, 0.02, 1.5),
+    gloss: paint(renderer, 0.24, 0.10, 1.0),
+    metal: paint(renderer, 0.30, 0.85, 1.4),
+    matte: paint(renderer, 0.78, 0.00, 1.5),
+  };
+  const inkMat = new THREE.MeshStandardMaterial({ map: MPC.faceTex, roughness: 0.6, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const deckInkMat = new THREE.MeshBasicMaterial({ map: MPC.faceTex, color: 0xa8a294, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });   // unlit: the deck leaves the light in focus
+  MPC.faceTex.anisotropy = MAX_ANISO;
   const screenMat = new THREE.MeshStandardMaterial({
-    color: 0x06120b, roughness: 0.22, metalness: 0.1,
-    emissive: 0x2f6a44, emissiveMap: MPC.screenTex, emissiveIntensity: 0.5,
+    color: 0x06120b, roughness: 0.12, metalness: 0.1, envMap: env, envMapIntensity: 0.4,
+    emissive: 0x4f9a6c, emissiveMap: MPC.screenTex, emissiveIntensity: 0.5,
   });
-  const grilleMat = new THREE.MeshStandardMaterial({ map: MPC.grilleTex, roughness: 0.85, metalness: 0.0 });
-  // Deck + pads carry an emissive that's dark/off in the room but ramps up in focus —
-  // away from the orb the section would otherwise read as black-on-black, so this self-
-  // lights it so all 16 pads stay visible and centred. (emissiveIntensity driven in update)
-  const padDeckMat = new THREE.MeshStandardMaterial({ color: 0xbcc0c7, roughness: 0.55, metalness: 0.06, emissive: 0x6a6f78, emissiveIntensity: 0 });
-  const padMat    = new THREE.MeshStandardMaterial({ color: 0x24272d, roughness: 0.7, metalness: 0.08, emissive: 0x3a3e45, emissiveIntensity: 0 });
+  MPC.screenMat = screenMat;
+  // Deck + pads carry an emissive that's off in the room but ramps up in focus — lifted away from
+  // the orb the section would otherwise read black-on-black. (emissiveIntensity driven in update)
+  const padDeckMat = new THREE.MeshStandardMaterial({ color: 0x393835, roughness: 0.55, metalness: 0.1, envMap: env, envMapIntensity: 1.4, emissive: 0x14151a, emissiveIntensity: 0 });
+  const padMat    = new THREE.MeshStandardMaterial({ color: 0x1b1c1f, roughness: 0.62, metalness: 0.0, envMap: env, envMapIntensity: 1.7, emissive: 0x1c1e24, emissiveIntensity: 0 });
   MPC.padMat = padMat;
   MPC.padDeckMat = padDeckMat;
-  const knobMat   = new THREE.MeshStandardMaterial({ color: 0xd7d0c0, roughness: 0.38, metalness: 0.14 });
-  const redMat    = new THREE.MeshStandardMaterial({ color: 0xb22f46, roughness: 0.42, metalness: 0.1 });
-  const wheelMat  = new THREE.MeshStandardMaterial({ color: 0xd8d1c0, roughness: 0.34, metalness: 0.16 });
-  const darkMat   = new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.6, metalness: 0.1 });
-  const lipMat    = new THREE.MeshStandardMaterial({ color: 0xc9c0a8, roughness: 0.5, metalness: 0.12 });
-  MPC.screenMat = screenMat;
 
-  // ── Body slab + baked faceplate on the top face ──
-  const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), bodyMat);
-  g.add(body);
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.997, D * 0.997), faceMat);
-  face.rotation.x = -Math.PI / 2;
-  face.position.y = topY + 0.001;
-  g.add(face);
-  if (MPC.faceTex) MPC.faceTex.anisotropy = MAX_ANISO;
+  const SHELL = 0x7d796f, BASE = 0x34332f, CREAM = 0xa49e90, GREY = 0x55534e, RED = 0x8e1c33, DARK = 0x0c0c0d, STEEL = 0xb9b6ae;
+  const kit = new Kit();
 
-  // Beveled front lip + recessed floppy slot on the front face (+Z, toward player)
-  const lip = new THREE.Mesh(new THREE.BoxGeometry(W, H * 0.34, 0.04), lipMat);
-  lip.position.set(0, -H * 0.18, D / 2 + 0.005);
-  g.add(lip);
-  const slot = new THREE.Mesh(new THREE.BoxGeometry(W * 0.22, H * 0.16, 0.03), darkMat);
-  slot.position.set(W * 0.26, H * 0.05, D / 2 + 0.01);
-  g.add(slot);
+  // A window of the ink sheet, laid flat at height y (section-relative via ox/oz).
+  const decal = (u0, v0, u1, v1, y, ox = 0, oz = 0) => {
+    const q = new THREE.PlaneGeometry((u1 - u0) * W, (v1 - v0) * D), uv = q.attributes.uv;
+    for (let i = 0; i < 4; i++) uv.setXY(i, u0 + (u1 - u0) * uv.getX(i), 1 - v0 - (v1 - v0) * (1 - uv.getY(i)));
+    q.rotateX(-Math.PI / 2); q.translate(fx((u0 + u1) / 2) - ox, y, fz((v0 + v1) / 2) - oz);
+    return q;
+  };
+  const inkKit = new Kit(), WHITE = 0xffffff;
+  inkKit.add('ink', decal(0, 0, 1, 1, topY + 0.002), WHITE);
 
-  // ── LCD: raised bezel + emissive screen plane (faces up) ──
-  const bezel = new THREE.Mesh(new THREE.BoxGeometry(W * 0.34, 0.05, D * 0.16), bezelMat);
-  bezel.position.set(fx(0.34), topY + 0.02, fz(0.185));
-  g.add(bezel);
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.30, D * 0.115), screenMat);
-  screen.rotation.x = -Math.PI / 2;
-  screen.position.set(fx(0.34), topY + 0.048, fz(0.185));
-  g.add(screen);
+  // ── Body ── light upper shell over a dark base tray, split by a real shadow gap.
+  kit.add('shell', loft([[W - 0.05, D - 0.05, 0.10, topY - 0.40], [W, D, 0.12, topY - 0.37], [W, D, 0.12, topY - 0.06],
+    [W - 0.018, D - 0.018, 0.12, topY - 0.024], [W - 0.06, D - 0.06, 0.11, topY - 0.004], [W - 0.10, D - 0.10, 0.10, topY], [W - 0.10, D - 0.10, 0.10, topY]], 6), SHELL);
+  kit.add('matte', roundedBox(W - 0.14, 0.10, D - 0.14, 0.03), DARK, 0, topY - 0.42, 0);
+  kit.add('shell', loft([[W - 0.34, D - 0.34, 0.10, -H / 2], [W - 0.10, D - 0.10, 0.12, -H / 2 + 0.16], [W - 0.06, D - 0.06, 0.12, topY - 0.45]], 6, true, true), BASE);
+  [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([a, b]) =>
+    kit.add('matte', new THREE.CylinderGeometry(0.15, 0.13, 0.07, 20), DARK, a * (W / 2 - 0.42), -H / 2 - 0.03, b * (D / 2 - 0.42)));
 
-  // ── Speaker grille (top-right) ──
-  const grille = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.29, D * 0.10), grilleMat);
-  grille.rotation.x = -Math.PI / 2;
-  grille.position.set(fx(0.71), topY + 0.002, fz(0.16));
-  g.add(grille);
+  // Front apron: one fine machined groove and a small inlaid maker's plate.
+  kit.add('matte', roundedBox(W * 0.93, 0.006, 0.016, 0.002), 0x1a1916, 0, topY, fz(0.895));
+  kit.add('metal', loft([[0.62, 0.13, 0.02, 0], [0.62, 0.13, 0.02, 0.012], [0.605, 0.115, 0.016, 0.018], [0.605, 0.115, 0.016, 0.018]], 4), 0x8b8478, 0, topY, fz(0.94));
 
-  // ── Two knobs (axis up). REC GAIN gets a red cap. ──
-  const knobGeo = new THREE.CylinderGeometry(W * 0.024, W * 0.026, 0.06, 24);
-  const kVol = new THREE.Mesh(knobGeo, knobMat);
-  kVol.position.set(fx(0.10), topY + 0.03, fz(0.205)); g.add(kVol);
-  const kGain = new THREE.Mesh(knobGeo, redMat);
-  kGain.position.set(fx(0.10), topY + 0.03, fz(0.315)); g.add(kGain);
+  // Floppy drive in the front face: fascia, slot, eject button, activity lamp.
+  const fy = topY - 0.21, ff = D / 2;
+  kit.add('gloss', roundedBox(W * 0.24, 0.20, 0.03, 0.014), 0x1b1b1c, W * 0.27, fy, ff);
+  kit.add('matte', roundedBox(W * 0.205, 0.030, 0.012, 0.005), 0x000000, W * 0.27, fy + 0.03, ff + 0.013);
+  kit.add('key', roundedBox(0.13, 0.05, 0.03, 0.010), GREY, W * 0.355, fy - 0.045, ff + 0.018);
+  kit.add('key', roundedBox(0.05, 0.02, 0.02, 0.006), 0xb06a1c, W * 0.185, fy - 0.045, ff + 0.014);
+  [-0.40, -0.35].forEach(u => {                                   // headphone + record-in jacks
+    kit.add('metal', new THREE.TorusGeometry(0.055, 0.016, 10, 28), STEEL, W * u, fy, ff + 0.006);
+    kit.add('matte', new THREE.CircleGeometry(0.045, 24), 0x000000, W * u, fy, ff + 0.008);
+  });
 
-  // ── Data wheel (big jog dial) ──
-  const wheel = new THREE.Mesh(new THREE.CylinderGeometry(W * 0.058, W * 0.062, 0.085, 36), wheelMat);
-  wheel.position.set(fx(0.345), topY + 0.04, fz(0.50)); g.add(wheel);
-  const dimple = new THREE.Mesh(new THREE.CylinderGeometry(W * 0.008, W * 0.008, 0.02, 12), darkMat);
-  dimple.position.set(fx(0.345) + W * 0.04, topY + 0.082, fz(0.50)); g.add(dimple);
+  yield;
+  // ── Hinged display ── a wedge lifted toward the player, screen set behind a raised lip.
+  const lcd = new THREE.Group();
+  lcd.position.set(fx(0.34), topY + 0.02, fz(0.185)); lcd.rotation.x = 0.17;
+  const lw = W * 0.335, ld = D * 0.150, sw = W * 0.290, sd = D * 0.108, lk = new Kit();
+  lk.add('gloss', loft([[lw, ld, 0.05, -0.08], [lw, ld, 0.05, 0.075], [lw - 0.02, ld - 0.02, 0.05, 0.098], [lw - 0.05, ld - 0.05, 0.05, 0.105], [lw - 0.05, ld - 0.05, 0.05, 0.105]], 6), 0x111214);
+  lk.add('gloss', frameMoulding(sw, sd, [[0.034, 0], [0.030, 0.014], [0.018, 0.018], [0.006, 0.013], [0, 0.001]]), 0x1c1d20, 0, 0.105, 0, -Math.PI / 2);
+  [-1, 1].forEach(a => lk.add('metal', new THREE.CylinderGeometry(0.035, 0.035, 0.22, 18), 0x6d6b66, a * lw * 0.36, 0.02, -ld / 2 - 0.02, 0, 0, Math.PI / 2));
+  lk.into(lcd, mats);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(sw, sd), screenMat);
+  screen.rotation.x = -Math.PI / 2; screen.position.y = 0.1065;
+  lcd.add(screen); g.add(lcd);
 
-  // ── Volume slider cap (track is baked) ──
-  const cap = new THREE.Mesh(new THREE.BoxGeometry(W * 0.04, 0.03, D * 0.025), darkMat);
-  cap.position.set(fx(0.083), topY + 0.018, fz(0.70)); g.add(cap);
+  yield;
+  // ── Speaker vent ── louvres over a dark well.
+  const gw = W * 0.30, gd = D * 0.105, gx = fx(0.725), gz = fz(0.165);
+  kit.add('matte', roundedBox(gw, 0.012, gd, 0.005), 0x050505, gx, topY + 0.001, gz);
+  kit.add('shell', frameMoulding(gw, gd, [[0.045, 0], [0.036, 0.018], [0.012, 0.022], [0, 0.004]]), SHELL, gx, topY, gz, -Math.PI / 2);
+  for (let i = 0; i < 9; i++) kit.add('shell', roundedBox(gw, 0.018, gd / 15, 0.007), 0x6a675f, gx, topY + 0.012, gz + (i - 4) * gd / 9, 0.35);
 
-  // ── Cursor pad (small raised cross) ──
-  const cur = new THREE.Mesh(new THREE.BoxGeometry(W * 0.05, 0.025, D * 0.05), knobMat);
-  cur.position.set(fx(0.35), topY + 0.014, fz(0.575)); g.add(cur);
+  yield;
+  // ── Knobs ── fluted caps on turned collars, with an inlaid pointer.
+  const knob = (u, v, r, h, col, flutes) => {
+    kit.add('metal', new THREE.CylinderGeometry(r * 1.13, r * 1.20, 0.022, 48), 0x8b8880, fx(u), topY + 0.010, fz(v));
+    kit.add('gloss', flutedKnob(r, h, flutes), col, fx(u), topY + 0.02, fz(v));
+  };
+  knob(0.10, 0.205, W * 0.0235, 0.15, 0x242426, 20);
+  knob(0.10, 0.345, W * 0.0235, 0.15, RED, 20);
+  [0.205, 0.345].forEach(v => kit.add('key', roundedBox(0.014, 0.006, 0.075, 0.003), 0xe6e0d2, fx(0.10) - 0.045, topY + 0.168, fz(v) - 0.072, 0, 0.55));
 
-  // ── Pad section: raised deck + 4×4 drum pads + select halo, grouped so the whole
-  //    thing can lift out into front-facing focus (like a vinyl record). The group's
-  //    origin sits at the deck centre, so it scales/rotates about itself; children are
-  //    positioned relative to that centre. ──
+  yield;
+  // Data wheel: weighted, finely milled, with a finger dimple.
+  const wx = fx(0.375), wz = fz(0.472), wr = W * 0.047;
+  kit.add('metal', new THREE.CylinderGeometry(wr * 1.10, wr * 1.14, 0.020, 64), 0x77746d, wx, topY + 0.009, wz);
+  kit.add('metal', flutedKnob(wr, 0.12, 60, 0.035, 0.06), 0x9c988e, wx, topY + 0.016, wz);
+  kit.add('gloss', new THREE.SphereGeometry(wr * 0.21, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.16, 1), 0x141415, wx + wr * 0.36, topY + 0.127, wz - wr * 0.30);
+
+  yield;
+  // ── Keys ── every one sits in its own dark well, legend printed on the cap.
+  const KH = 0.062;
+  const key = (u, v, w, d, col, legend) => {
+    kit.add('matte', roundedBox(w * W + 0.030, 0.008, d * D + 0.030, 0.003), DARK, fx(u), topY + 0.001, fz(v));
+    kit.add('key', keycap(w * W, d * D, KH, 0.022), col, fx(u), topY, fz(v));
+    if (legend) inkKit.add('ink', decal(u - w * 0.46, v - d * 0.42, u + w * 0.46, v + d * 0.42, topY + KH + 0.001), WHITE);
+  };
+  for (let i = 0; i < 6; i++) key(0.225 + i * 0.046, 0.315, 0.034, 0.024, GREY);
+  KEYPAD.forEach((row, ri) => row.forEach((k, ci) => key(0.10 + ci * 0.062, 0.425 + ri * 0.040, 0.050, 0.028, k.length > 2 ? 0x8a857a : CREAM, true)));
+  key(0.205, 0.613, 0.056, 0.027, CREAM, true); key(0.280, 0.613, 0.050, 0.027, CREAM, true);
+  [[0, -0.024], [-0.030, 0], [0.030, 0], [0, 0.024]].forEach(([a, b]) => key(0.375 + a, 0.602 + b, 0.024, 0.021, GREY));
+  for (let i = 0; i < 5; i++) {
+    key(0.20 + i * 0.052, 0.690, 0.041, 0.027, CREAM, true);
+    key(0.20 + i * 0.052, 0.760, 0.041, 0.040, i < 2 ? RED : i === 3 ? 0x6f7a5c : CREAM);
+  }
+  for (let i = 0; i < 4; i++) {
+    key(0.500, 0.620 + i * 0.062, 0.046, 0.024, CREAM);
+    kit.add('key', roundedBox(0.045, 0.012, 0.022, 0.005), i === 1 ? 0xd0672a : 0x3a1a10, fx(0.500) + W * 0.030, topY + 0.004, fz(0.594 + i * 0.062));
+  }
+
+  yield;
+  // ── Note-variation fader ── slotted track, stem and ribbed cap.
+  kit.add('matte', roundedBox(0.050, 0.010, D * 0.160, 0.004), 0x000000, fx(0.083), topY + 0.002, fz(0.7175));
+  kit.add('gloss', loft([[0.150, 0.125, 0.018, 0], [0.145, 0.118, 0.018, 0.05], [0.115, 0.075, 0.016, 0.085], [0.115, 0.075, 0.016, 0.085]], 4), 0x2a2a2c, fx(0.083), topY + 0.016, fz(0.735));
+  kit.add('key', roundedBox(0.117, 0.004, 0.010, 0.0015), 0xe6e0d2, fx(0.083), topY + 0.102, fz(0.735));
+
+  // Panel screws.
+  [[0.022, 0.028], [0.978, 0.028], [0.022, 0.86], [0.978, 0.86], [0.545, 0.028]].forEach(([u, v], i) => {
+    kit.add('metal', screwHead(0.030), 0x8b8880, fx(u), topY, fz(v));
+    [0, 1].forEach(k => kit.add('matte', new THREE.BoxGeometry(0.030, 0.004, 0.006), DARK, fx(u), topY + 0.0195, fz(v), 0, i * 0.7 + k * Math.PI / 2));
+  });
+
+  yield;
+  // The pad deck drops into a dark well, trimmed by a fine bead (both stay put when the pads lift out).
+  kit.add('matte', roundedBox(SEC_W + 0.02, 0.008, SEC_H + 0.02, 0.003), 0x060606, SEC_CX, topY + 0.001, SEC_CZ);
+  kit.add('shell', frameMoulding(SEC_W + 0.012, SEC_H + 0.012, [[0.046, 0], [0.040, 0.026], [0.022, 0.034], [0.006, 0.028], [0, 0]]), 0x5f5c55, SEC_CX, topY, SEC_CZ, -Math.PI / 2);
+  kit.into(g, mats);
+  inkKit.add('ink', decal(0.44, 0.92, 0.56, 0.96, topY + 0.020), WHITE);
+  inkKit.into(g, { ink: inkMat });
+
+  yield;
+  // ── Pad section: deck + 4×4 cushioned pads + select halo, grouped so the whole thing can lift
+  //    out into front-facing focus (like a vinyl record). The group's origin sits at the deck
+  //    centre, so it scales/rotates about itself. ──
   const section = new THREE.Group();
   section.position.set(SEC_CX, topY, SEC_CZ);
 
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(SEC_W, 0.03, SEC_H), padDeckMat);
+  const deck = new THREE.Mesh(roundedBox(SEC_W, 0.03, SEC_H, 0.012), padDeckMat);
   deck.position.set(0, 0.015, 0); section.add(deck);
   MPC.deck = deck;
-  const padGeo = new THREE.BoxGeometry(W * 0.090, 0.05, D * 0.090);
+  section.add(new THREE.Mesh(decal(0.76 - 0.215, 0.40, 0.76 + 0.215, 0.84, 0.0315, SEC_CX, SEC_CZ), deckInkMat));
+  const padGeo = cushion(W * 0.092, D * 0.084, 0.056, 0.035, 0.007);
   MPC.pads = [];
   for (let ri = 0; ri < 4; ri++) {
     for (let ci = 0; ci < 4; ci++) {
       const pad = new THREE.Mesh(padGeo, padMat);
-      pad.position.set(fx(0.595 + ci * 0.108) - SEC_CX, 0.055, fz(0.46 + ri * 0.108) - SEC_CZ);
+      pad.position.set(fx(0.595 + ci * 0.108) - SEC_CX, 0.055, fz(0.466 + ri * 0.108) - SEC_CZ);
       pad.userData.padIndex = (3 - ri) * 4 + ci;   // bottom-left = PAD 1
       section.add(pad);
       MPC.pads.push(pad);
@@ -516,7 +513,7 @@ function _buildMpc() {
     }),
   );
   padHi.rotation.x = -Math.PI / 2;
-  padHi.position.y = 0.092;
+  padHi.position.y = 0.096;
   padHi.renderOrder = 7;
   padHi.visible = false;
   section.add(padHi);
@@ -534,7 +531,7 @@ function _buildMpc() {
     }),
   );
   halo.rotation.x = -Math.PI / 2;
-  halo.position.set(0, 0.09, 0);
+  halo.position.set(0, 0.10, 0);
   halo.renderOrder = 6;
   halo.visible = false;   // update() reveals it once the unit is fully open
   section.add(halo);
@@ -550,43 +547,32 @@ function _buildMpc() {
 }
 
 // Per-field build steps — each idempotent (skips a field already built), so they run either
-// all-at-once (_buildMpcAssets, the open-time fallback) or one-per-idle-tick (_mpcIdlePrebuild,
-// the on-approach preload). The face canvas (1024px silkscreen), the screen canvas, and the
+// all-at-once (_buildMpcAssets, the open-time fallback) or one at a time (_mpcBuildStep,
+// the core's prebuild queue). The face canvas (1024px silkscreen), the screen canvas, and the
 // model are the heavy slices, so each gets its own step.
 function _mpcAssetSteps() {
   return [
     () => { if (!MPC.faceTex)   { MPC.faceTex   = makeMpcFaceTex();   _initTex(MPC.faceTex); } },
     () => { if (!MPC.screenTex) { MPC.screenTex = makeMpcScreenTex(); _initTex(MPC.screenTex); } },
-    () => { if (!MPC.grilleTex) { MPC.grilleTex = makeMpcGrilleTex(); _initTex(MPC.grilleTex); } },
     () => { if (!MPC.haloTex)   { MPC.haloTex   = makeMpcHaloTex();   _initTex(MPC.haloTex); } },
-    () => { if (!MPC._model)    { MPC._model    = _buildMpc(); } },
+    () => { core.parts.studioEnv(renderer); },
+    core.sculpt(_buildMpc, m => { MPC._model = m; }),
+    () => { core.warm([MPC._model]); },
   ];
 }
 
-// Synchronous build — the open-time fallback if the player opens before the idle preload finishes.
-function _buildMpcAssets() {
-  if (MPC._built) return;
-  const steps = _mpcAssetSteps();
-  for (let i = 0; i < steps.length; i++) steps[i]();
-  MPC._built = true;
+// Advance the build by one step; true while work remains. Called from the core's prebuild queue
+// (behind the splash, or at idle) and again on approach — the shared index means nothing runs twice.
+let _mpcSteps = null, _mpcStepIdx = 0;
+function _mpcBuildStep() {
+  if (MPC._built) return false;
+  if (!_mpcSteps) _mpcSteps = _mpcAssetSteps();
+  if (_mpcSteps[_mpcStepIdx]() !== true) _mpcStepIdx++;      // true = this step has more to do
+  if (_mpcStepIdx >= _mpcSteps.length) { MPC._built = true; _mpcSteps = null; }
+  return !MPC._built;
 }
-
-// On-approach preload (fired once by core's floater-loop proximity hook): build the assets one
-// slice per idle tick — so the first open is instant without a single long hitch during roam.
-let _mpcPrebuilding = false;
+function _buildMpcAssets() { while (_mpcBuildStep()); }   // open-time fallback
 let _mpcUIHidden = false;   // cached focus-hidden state so update() only toggles HUD classes on change
-function _mpcIdlePrebuild() {
-  if (MPC._built || _mpcPrebuilding) return;
-  _mpcPrebuilding = true;
-  const steps = _mpcAssetSteps();
-  let i = 0;
-  const step = () => {
-    if (i >= steps.length) { MPC._built = true; return; }
-    steps[i++]();
-    core.scheduleIdle(step);
-  };
-  core.scheduleIdle(step);
-}
 
 function _openMpc(px, pz, openYaw) {
   if (mpcPhase) return;
@@ -1019,10 +1005,10 @@ registerExhibit({
   dismiss: () => _dismissMpc(),
   // The MPC is a light cream/grey device that blows out under the orb's full 12-intensity
   // light at close range (unlike the CRT, which is near-black). Request a *partial* room
-  // dim (≈0.5) via core's hook: a full dim leaves it too dark, full light blows it out, so
-  // this knocks the orb back to ~60% and softly lowers the room — a middle ground that's
+  // dim via core's hook: the orb (which lights it from below, flattening every key) drops back
+  // and the studio reflections in core.parts take over — a middle ground that's
   // light-based (so it holds as the player moves). Released on 'closing' so light ramps back.
-  dimsRoom: () => (mpcPhase === 'opening' || mpcPhase === 'open') ? 0.38 : 0,
+  dimsRoom: () => (mpcPhase === 'opening' || mpcPhase === 'open') ? (isMobile ? 0.8 : 0.6) : 0,
   // Freeze the player while the pad section is held in focus (matches the crate).
   locksMovement: () => mpcFocusPhase === 'focusing' || mpcFocusPhase === 'focused',
   update(ctx) {
@@ -1080,7 +1066,7 @@ registerExhibit({
     if (MPC.halo) {
       if (mpcPhase === 'open' && !mpcFocusPhase) {
         MPC.halo.visible = true;
-        MPC.haloMat.opacity = 0.5 + (Math.sin(ctx.t * 3.0) * 0.5 + 0.5) * 0.5;  // 0.5 → 1.0
+        MPC.haloMat.opacity = 0.25 + (Math.sin(ctx.t * 3.0) * 0.5 + 0.5) * 0.35;  // 0.25 → 0.6
         const sc = 1 + Math.sin(ctx.t * 3.0) * 0.05;
         MPC.halo.scale.set(sc, sc, 1);
       } else {
@@ -1132,7 +1118,5 @@ registerExhibit({
   },
 });
 
-// Pre-build the unit + textures on approach so the first open is instant. core's floater-loop
-// fires this once when the player nears the MPC floater, then nulls it. Falls back to the
-// synchronous _buildMpcAssets() in _openMpc if opened before the idle build finishes.
-if (floaters[MPC.floaterIdx]) floaters[MPC.floaterIdx]._preload = _mpcIdlePrebuild;
+// Built behind the splash, or at idle / on approach if it didn't fit. _openMpc finishes it if opened early.
+core.registerPrebuild(MPC.floaterIdx, _mpcBuildStep);

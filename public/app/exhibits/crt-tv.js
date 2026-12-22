@@ -49,14 +49,12 @@ const CRT = {
   badgeTex: null,   // SKIN DEEP wordmark plaque (front frame)
   brushedTex: null, // brushed-metal roughness/bump for the silver frame + trim
   woodTex: null,    // walnut wood-grain for the side end panels
-  ventTex: null,    // bottom vent slats
   screenMat: null,  // kept so update() can flicker the screen emissive
   spot: null,       // dedicated key light from above the TV (scene-level, not parented)
   spotTarget: null,
   section: null,    // THREE.Group: screen + control panel, lifts out into focus (like the MPC deck)
   screen: null,     // screen mesh ref — used to measure the focused content for recentring
   faceplate: null,  // control-panel faceplate ref — the other measured extent
-  _secLitMats: null,// section-only metals whose emissive ramps up in focus so they read off the spot
   haloTex: null,    // soft glowing ring drawn around the section (the "ready to focus" cue)
   halo: null,       // halo mesh framing the section (pulsed in update, hidden once focused)
   haloMat: null,    // kept so update() can pulse the halo opacity
@@ -68,7 +66,7 @@ const CRT = {
 
 const CRT_SIZE = 4.6;  // overall TV width; every part is a fraction of this
 const CRT_Y    = 1.7;  // group-center height — screen sits near eye level (raised with the bigger cabinet so the feet clear the floor)
-const SPOT_INT = 42;   // peak intensity of the overhead key light on the TV (decay 1, ~6.5u away — scaled up with the larger cabinet)
+const SPOT_INT = 15;   // peak intensity of the overhead key light on the TV (decay 1, ~6.5u away — scaled up with the larger cabinet)
 const _crtFwd  = new THREE.Vector3();
 
 let crtPhase = null;   // 'opening' | 'open' | 'closing' | null
@@ -248,45 +246,6 @@ function makeCrtBrushedTex() {
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
-}
-
-// Walnut wood-grain — a warm brown vertical gradient with wavy grain streaks + an edge
-// vignette. Kept dark (like the crate's mahogany) so the orb light lifts it to a rich
-// brown instead of washing it to tan. Used on the side end-panels.
-function makeCrtWoodTex() {
-  const W = 256, Hh = 256;
-  const c = document.createElement('canvas'); c.width = W; c.height = Hh;
-  const x = c.getContext('2d');
-  const g = x.createLinearGradient(0, 0, W, 0);
-  g.addColorStop(0, '#4f3318'); g.addColorStop(0.5, '#6b4626'); g.addColorStop(1, '#42290f');
-  x.fillStyle = g; x.fillRect(0, 0, W, Hh);
-  for (let i = 0; i < 90; i++) {
-    const x0 = Math.random() * W;
-    const dark = Math.random() < 0.5;
-    x.strokeStyle = dark ? 'rgba(24,13,4,0.55)' : 'rgba(150,108,68,0.28)';
-    x.lineWidth = 0.5 + Math.random() * 1.8;
-    x.beginPath(); x.moveTo(x0, 0);
-    for (let yy = 0; yy <= Hh; yy += 16) x.lineTo(x0 + Math.sin((yy / Hh) * 6.28 + i) * 4, yy);
-    x.stroke();
-  }
-  const vig = x.createRadialGradient(W / 2, Hh / 2, Hh * 0.2, W / 2, Hh / 2, W * 0.62);
-  vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(0,0,0,0.4)');
-  x.fillStyle = vig; x.fillRect(0, 0, W, Hh);
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
-}
-
-// Bottom vent — dark horizontal slats over the lower front bar (transparent overlay).
-function makeCrtVentTex() {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 48;
-  const x = c.getContext('2d');
-  x.clearRect(0, 0, 256, 48);
-  for (let yy = 6; yy < 42; yy += 6) {
-    x.fillStyle = 'rgba(0,0,0,0.62)'; x.fillRect(8, yy, 240, 3);
-    x.fillStyle = 'rgba(200,204,210,0.12)'; x.fillRect(8, yy + 3, 240, 1);
-  }
-  return new THREE.CanvasTexture(c);
 }
 
 // SKIN DEEP wordmark — a raised brushed-silver plate with engraved dark letters, matching
@@ -488,17 +447,7 @@ function _roundedRectShape(w, h, r) {
   s.lineTo(x, y + r);  s.quadraticCurveTo(x, y, x + r, y);
   return s;
 }
-// Trace a centred rounded-rect onto an existing Path/Shape (used to punch the screen hole
-// in the chrome bezel frame).
-function _roundRectInto(p, w, h, r) {
-  const x = -w / 2, y = -h / 2;
-  p.moveTo(x + r, y);
-  p.lineTo(x + w - r, y);  p.quadraticCurveTo(x + w, y, x + w, y + r);
-  p.lineTo(x + w, y + h - r);  p.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  p.lineTo(x + r, y + h);  p.quadraticCurveTo(x, y + h, x, y + h - r);
-  p.lineTo(x, y + r);  p.quadraticCurveTo(x, y, x + r, y);
-}
-// Same, but centred at an arbitrary (cx, cy) — used to punch the screen + control-panel
+// Trace a rounded-rect centred at (cx, cy) onto an existing Path/Shape — used to punch the screen + control-panel
 // windows through the silver front frame so each module recesses into the cabinet.
 function _roundRectAtInto(p, cx, cy, w, h, r) {
   const x = cx - w / 2, y = cy - h / 2;
@@ -509,101 +458,73 @@ function _roundRectAtInto(p, cx, cy, w, h, r) {
   p.lineTo(x, y + r);  p.quadraticCurveTo(x, y, x + r, y);
 }
 
-// A box whose back face (most-negative Z) is scaled inward — the tapered tube housing that
-// gives the set its bulky CRT depth instead of a flat slab back.
-function _makeTaperedBox(w, h, d, backScale) {
-  const geo = new THREE.BoxGeometry(w, h, d, 1, 1, 1);
-  const pos = geo.attributes.position;
-  const zb = -d / 2;
-  for (let i = 0; i < pos.count; i++) {
-    if (Math.abs(pos.getZ(i) - zb) < 1e-4) {
-      pos.setX(i, pos.getX(i) * backScale);
-      pos.setY(i, pos.getY(i) * backScale);
-    }
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
 // Assemble the TV from primitives. The body never changes, so this is built once and
 // cached on CRT._model, reused across opens.
-function _buildCrtTv() {
+// A generator: each yield is a point where the build may pause for the next frame.
+function* _buildCrtTv() {
   const g = new THREE.Group();
   // Body proportions (S/W/H/D/fz/woodW/WF) + window placement (sx/sy/openW/… panelR) are now
   // hoisted to module scope so the section centre (SEC_*) is derived once and shared.
 
-  // ── Materials ──
-  const woodMat   = new THREE.MeshStandardMaterial({ color: 0xba864e, map: CRT.woodTex, bumpMap: CRT.woodTex, bumpScale: 0.05, roughness: 0.62, metalness: 0.04 });
-  // Front frame + trim — satin anodised aluminium. LOW metalness on purpose: a high-metal
-  // surface reflects the orb light directly and blows out to cream/gold near the player.
-  // Low metalness + mid-high roughness reads as a stable matte silver-grey that holds tone.
-  // A faint brushed bump remains for grain; no roughnessMap (its variation added sparkle).
-  const frameMat  = new THREE.MeshStandardMaterial({ color: 0xacb0b6, roughness: 0.66, metalness: 0.16, bumpMap: CRT.brushedTex, bumpScale: 0.004 });
-  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xbcc0c6, roughness: 0.5,  metalness: 0.22 });
-  // Dark glossy chassis / recesses — hold their tone under the orb (low roughness).
-  const chassisMat = new THREE.MeshStandardMaterial({ color: 0x17181c, roughness: 0.5, metalness: 0.2 });
-  const recessMat  = new THREE.MeshStandardMaterial({ color: 0x070809, roughness: 0.4, metalness: 0.1 });
-  // The faceplate is UNLIT (MeshBasic) — it shows the baked panel verbatim, exactly as
-  // designed: crisp bright printed marks (labels, number rings, badges) on the charcoal
-  // base, at full contrast. A lit (MeshStandard) faceplate was fragile on this dark-on-dark
-  // art: under the orb/spot the charcoal base washed to grey (see the lighting-washout rule)
-  // and crushed the text, while in the dim recess the text fell into shadow and vanished.
-  // The genuinely tactile parts (dials/knobs) stay MeshStandard below, so they still shade;
-  // this matches how the SKIN DEEP badge and the vents already render their baked art.
-  const panelMat   = new THREE.MeshBasicMaterial({ map: CRT.panelTex });
-  // Section-only metals carry an emissive that's dark/off in the cabinet but ramps up in
-  // focus — lifted toward the camera they leave the overhead spot, so this self-lights them
-  // (emissiveIntensity driven in update). chromeMat is SHARED with cabinet hardware (handle,
-  // antenna), so the section's chrome (bezel + dial rings) uses a dedicated clone instead, or
-  // the whole cabinet would glow too.
-  const chromeSecMat = chromeMat.clone(); chromeSecMat.emissive = new THREE.Color(0x36393f); chromeSecMat.emissiveIntensity = 0;
-  const dialCapMat = new THREE.MeshStandardMaterial({ color: 0x121316, roughness: 0.26, metalness: 0.45, emissive: 0x2a2c30, emissiveIntensity: 0 });
-  const knobMat    = new THREE.MeshStandardMaterial({ color: 0x8d9097, roughness: 0.58, metalness: 0.18, emissive: 0x3a3d44, emissiveIntensity: 0 });
+  const { Kit, loft, stack, rrRing, keycap, flutedKnob, screwHead, roundedBox, boxUV, studioEnv, paint } = core.parts;
+  const env = studioEnv(renderer);
+
+  // ── Materials ── lacquered walnut, satin aluminium, bright chrome, gloss bakelite, soft black.
+  // Colour is per part. The set stands in a near-dark room under its own key light, so the studio
+  // reflections do most of the shaping.
+  const mats = {
+    wood:   new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: CRT.woodTex.map, bumpMap: CRT.woodTex.bump, bumpScale: 0.0012, roughness: 0.40, metalness: 0.0, envMap: env, envMapIntensity: 1.7 }),
+    alu:    paint(renderer, 0.44, 0.60, 1.5, { bumpMap: CRT.brushedTex, bumpScale: 0.002 }),
+    chrome: paint(renderer, 0.16, 0.95, 1.8),
+    gloss:  paint(renderer, 0.20, 0.05, 1.0),
+    matte:  paint(renderer, 0.80, 0.0, 0.8),
+  };
+  const panelMat   = new THREE.MeshBasicMaterial({ map: CRT.panelTex, color: 0xe6ddd0 });   // unlit: the printed marks stay crisp in the recess
   const pointerMat = new THREE.MeshBasicMaterial({ color: 0xe4e7ea });
-  const jackMat    = new THREE.MeshStandardMaterial({ color: 0x4a4d54, roughness: 0.5, metalness: 0.25, emissive: 0x26282d, emissiveIntensity: 0 });
-  // Emissive coloured pops (can't wash out — hue is added on top of the lighting).
-  const btnOrangeMat = new THREE.MeshStandardMaterial({ color: 0x2a1402, roughness: 0.34, emissive: 0xff8a24, emissiveIntensity: 0.9 });
-  const btnGreenMat  = new THREE.MeshStandardMaterial({ color: 0x05210f, roughness: 0.34, emissive: 0x33d66a, emissiveIntensity: 0.85 });
-  const btnBlueMat   = new THREE.MeshStandardMaterial({ color: 0x041826, roughness: 0.34, emissive: 0x36a8ff, emissiveIntensity: 0.9 });
-  const toneTopMat   = new THREE.MeshStandardMaterial({ color: 0x101114, roughness: 0.3, metalness: 0.4, emissive: 0x26282d, emissiveIntensity: 0 });
-  const ledMat    = new THREE.MeshStandardMaterial({ color: 0x2a1402, roughness: 0.4, emissive: 0xff8a24, emissiveIntensity: 1.7 });
-  const badgeMat  = new THREE.MeshBasicMaterial({ map: CRT.badgeTex, transparent: true, depthWrite: false });
-  const ventMat   = new THREE.MeshBasicMaterial({ map: CRT.ventTex, transparent: true, depthWrite: false });
-  const glareMat  = new THREE.MeshBasicMaterial({ map: CRT.glareTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.45 });
+  const glow = (hex, e) => new THREE.MeshStandardMaterial({ color: 0x101010, roughness: 0.3, emissive: hex, emissiveIntensity: e });
+  const badgeMat  = new THREE.MeshBasicMaterial({ map: CRT.badgeTex, color: 0xb9b2a6, transparent: true, depthWrite: false });
+  const glareMat  = new THREE.MeshBasicMaterial({ map: CRT.glareTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.22 });
   const screenMat = new THREE.MeshStandardMaterial({
-    color: 0x0b0d0c, roughness: 0.1, metalness: 0.22,
+    color: 0x0b0d0c, roughness: 0.07, metalness: 0.0, envMap: env, envMapIntensity: 0.9,
     // Cool near-neutral grey with only a whisper of green (CRT phosphor cast) — a saturated
     // green here turned the neutral snow back into "green code". The snow is in the map.
     emissive: 0x44524c, emissiveMap: CRT.staticTex, emissiveIntensity: 0.45,
   });
   CRT.screenMat = screenMat;
-  CRT._secLitMats = [chromeSecMat, dialCapMat, knobMat, toneTopMat, jackMat];
 
-  // ── Chassis core + tapered rear tube housing (mostly hidden; gives bulk + dark back) ──
-  // Its front face must stay BEHIND the recessed control-panel faceplate (pZ = fz-0.055):
-  // at the old -0.02 offset the chassis front (fz-0.02) poked IN FRONT of the faceplate and
-  // hid the whole baked panel (labels, rings, grille) behind a flat dark box, while the
-  // proud dials/knobs and the SKIN DEEP badge still showed. Pushed back so the panel reads.
-  const chassis = new THREE.Mesh(new THREE.BoxGeometry(WF + 0.04, H * 0.96, D * 0.5), chassisMat);
-  chassis.position.set(0, 0, fz - D * 0.25 - 0.28);
-  g.add(chassis);
-  const rearLen = D * 0.56;
-  const rear = new THREE.Mesh(_makeTaperedBox(WF * 0.92, H * 0.9, rearLen, 0.66), chassisMat);
-  rear.position.set(0, 0, -D / 2 + rearLen / 2);
-  g.add(rear);
+  const WALNUT = 0xffffff, ALU = 0x77777a, CHROME = 0xc4c4c2, BLACK = 0x0d0d0f, BRASS = 0xa8854e;
+  const kit = new Kit(), sec = new Kit();
+  // Rounded-rect tube / shell along Z from sections [w, h, r, z] (z increasing).
+  const zLoft = (secs, k, front, back) => { const q = loft(secs, k, front, back); q.rotateX(Math.PI / 2); return q; };
+  const tubeZ = (rings) => { const q = stack(rings, false, false); q.rotateX(Math.PI / 2); return q; };
 
-  // ── Wood side end-panels — protrude slightly past the front frame and the top. ──
-  const sideGeo = new THREE.BoxGeometry(woodW, H * 1.02, D * 0.98);
-  [-1, 1].forEach(sx => {
-    const side = new THREE.Mesh(sideGeo, woodMat);
-    side.position.set(sx * (W / 2 - woodW / 2), 0, -0.01);
-    g.add(side);
-  });
+  // ── Walnut cabinet ── one continuous band wrapped round the set, front edge softened and
+  // rolled into the mouth. The outer skin and inner lip are a single closed section.
+  const CH = H * 1.05, zb = fz - D * 0.66, zf = fz + 0.05, K = 8;
+  const cab = tubeZ([
+    rrRing(W - 0.06, CH - 0.06, 0.24, zb, K), rrRing(W, CH, 0.26, zb + 0.04, K), rrRing(W, CH, 0.26, zf - 0.05, K),
+    rrRing(W - 0.012, CH - 0.012, 0.255, zf - 0.022, K), rrRing(W - 0.045, CH - 0.045, 0.24, zf - 0.004, K), rrRing(W - 0.09, CH - 0.09, 0.22, zf, K),
+    rrRing(WF + 0.10, H * 0.98 + 0.08, 0.14, zf, K), rrRing(WF + 0.075, H * 0.98 + 0.055, 0.13, zf - 0.012, K), rrRing(WF + 0.066, H * 0.98 + 0.048, 0.125, zf - 0.04, K), rrRing(WF + 0.066, H * 0.98 + 0.048, 0.125, fz - 0.10, K),
+  ]);
+  boxUV(cab, 0.42, (x, y) => Math.abs(y) / CH > Math.abs(x) / W);   // grain runs round the band
+  kit.add('wood', cab, WALNUT);
+  // Fine brass stringing let into the walnut just behind the front edge.
+  kit.add('chrome', tubeZ([rrRing(W - 0.01, CH - 0.01, 0.255, zf - 0.17, K), rrRing(W + 0.008, CH + 0.008, 0.264, zf - 0.165, K), rrRing(W + 0.008, CH + 0.008, 0.264, zf - 0.147, K), rrRing(W - 0.01, CH - 0.01, 0.255, zf - 0.142, K)]), BRASS);
+
+  yield;
+  // ── Bakelite back ── steps in from the cabinet, then draws down over the tube neck.
+  kit.add('gloss', (() => { const q = zLoft([
+    [W * 0.30, H * 0.34, 0.12, -D / 2 - 0.02], [W * 0.33, H * 0.37, 0.14, -D / 2 + 0.03], [W * 0.36, H * 0.42, 0.18, -D / 2 + 0.24], [W * 0.62, H * 0.66, 0.30, -D / 2 + 0.52],
+    [W * 0.80, H * 0.80, 0.30, -D / 2 + 0.80], [W * 0.90, H * 0.93, 0.22, zb - 0.02], [W * 0.94, H * 0.98, 0.20, zb + 0.01], [W * 0.94, H * 0.98, 0.20, zb + 0.05]], 8, false, true); return q; })(), 0x161517);
+  for (let i = -9; i <= 9; i++) kit.add('matte', roundedBox(0.045, 0.30, 0.02, 0.008), 0x020202, i * 0.15, H * 0.385, zb - 0.055, 0.55);   // cooling slots
+  // Dark core behind the front frame. Its face stays BEHIND the recessed control-panel plate.
+  kit.add('matte', new THREE.BoxGeometry(WF, H * 0.94, 0.4), 0x050506, 0, 0, fz - 0.62);
 
   // ══ Section placement: sx/sy/openW/openH/bezT/bezR/panelX/panelY/panelW/panelH/panelR are
   //    hoisted to module scope (used to derive SEC_*). The silver frame is CUT with the two
   //    openings (absolute model coords); the recessed CONTENT is built into `section` below. ══
 
+  yield;
   // ── Brushed-silver front frame — a true picture-frame: a beveled rounded plate with the
   //    screen window and the control-panel window PUNCHED THROUGH it. The silver sits proud
   //    and the bevel rolls into each opening, so both modules recess into the cabinet. ──
@@ -613,11 +534,11 @@ function _buildCrtTv() {
   const pnlHole = new THREE.Path(); _roundRectAtInto(pnlHole, panelX, panelY, panelW, panelH, panelR);
   frameShape.holes.push(scrHole, pnlHole);
   const frameGeo = new THREE.ExtrudeGeometry(frameShape, {
-    depth: frameDepth, bevelEnabled: true, bevelThickness: 0.035, bevelSize: 0.03, bevelSegments: 2, curveSegments: 5,
+    depth: frameDepth, bevelEnabled: true, bevelThickness: 0.030, bevelSize: 0.026, bevelSegments: 4, curveSegments: 8,
   });
   frameGeo.translate(0, 0, fz - frameDepth);
-  const frame = new THREE.Mesh(frameGeo, frameMat);
-  g.add(frame);
+  boxUV(frameGeo, 0.5);
+  kit.add('alu', frameGeo, ALU);
 
   // ══ SECTION — the recessed screen + control-panel CONTENT, grouped so the whole thing can
   //    lift out of the cabinet into front-facing focus (like the MPC pad deck / a vinyl
@@ -630,37 +551,28 @@ function _buildCrtTv() {
   const ly = Y => Y - SEC_CY;
   const lz = Z => Z - SEC_CZ;   // SEC_CZ === fz (the front plane)
 
+  yield;
   // ══ SCREEN — recessed into its window ══
-  // Dark cavity (covers the window from behind) + a proud chrome bezel rim + the glass set
-  // back inside the mouth, so the screen clearly sits in a well below the silver face. The
-  // cavity moves WITH the section so each module lifts as a solid slab (no empty well over
-  // the chassis), leaving a clean silver picture-frame aperture behind.
-  const recess = new THREE.Mesh(new THREE.BoxGeometry(openW + bezT, openH + bezT, 0.14), recessMat);
-  recess.position.set(lx(sx), ly(sy), lz(fz - 0.15));
-  section.add(recess);
+  // A dark well, a thin chrome rim, a black rubber mask raking down to the tube, then the glass.
+  const X0 = lx(sx), Y0 = ly(sy);
+  sec.add('matte', new THREE.BoxGeometry(openW + bezT, openH + bezT, 0.10), 0x040404, X0, Y0, lz(fz - 0.30));
+  const chromeRim = (w, h, r) => tubeZ([rrRing(w + 0.075, h + 0.075, r + 0.037, 0.028, 8), rrRing(w + 0.068, h + 0.068, r + 0.034, 0.050, 8), rrRing(w + 0.045, h + 0.045, r + 0.022, 0.062, 8),
+    rrRing(w + 0.022, h + 0.022, r + 0.011, 0.056, 8), rrRing(w, h, r, 0.030, 8), rrRing(w, h, r, -0.02, 8)]);
+  sec.add('chrome', chromeRim(openW, openH, bezR), CHROME, X0, Y0, 0);
+  sec.add('matte', tubeZ([rrRing(openW + 0.01, openH + 0.01, bezR, 0.012, 8), rrRing(openW - 0.03, openH - 0.03, bezR, 0.004, 8), rrRing(openW - 0.13, openH - 0.13, bezR * 1.25, -0.10, 8), rrRing(openW - 0.13, openH - 0.13, bezR * 1.25, -0.20, 8)]), 0x0b0b0c, X0, Y0, 0);
 
-  // Chrome rounded bezel rim seated at the front of the window.
-  const bezOuter = _roundedRectShape(openW + 2 * bezT, openH + 2 * bezT, bezR + bezT);
-  const bezHole = new THREE.Path(); _roundRectInto(bezHole, openW, openH, bezR);
-  bezOuter.holes.push(bezHole);
-  const bezGeo = new THREE.ExtrudeGeometry(bezOuter, { depth: 0.06, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.02, bevelSegments: 2, curveSegments: 6 });
-  const bezel = new THREE.Mesh(bezGeo, chromeSecMat);
-  bezel.position.set(lx(sx), ly(sy), lz(fz - 0.03));
-  section.add(bezel);
-
-  // Glass — a RECTANGULAR plane that fills the whole screen window (a circular sphere-cap
-  // read as an oval and left the corners empty). A gentle parabolic forward bulge gives the
-  // subtle CRT curve without the dome; the bezel's rounded inner edge rounds off the corners.
-  const scrW = openW * 1.02, scrH = openH * 1.02;   // slightly oversized so it tucks under the bezel rim (no dark margin)
-  const screenGeo = new THREE.PlaneGeometry(scrW, scrH, 24, 18);
-  const _sp = screenGeo.attributes.position, _hw = scrW / 2, _hh = scrH / 2, _bulge = 0.05;
+  // Glass — a rectangular sheet with a true tube bulge on both axes; its corners tuck in behind
+  // the mask. Real curvature is what lets the studio lights sweep across it.
+  const scrW = openW * 0.99, scrH = openH * 0.99;
+  const screenGeo = new THREE.PlaneGeometry(scrW, scrH, 32, 24);
+  const _sp = screenGeo.attributes.position, _hw = scrW / 2, _hh = scrH / 2, _bulge = 0.15;
   for (let i = 0; i < _sp.count; i++) {
-    const nx = _sp.getX(i) / _hw, ny = _sp.getY(i) / _hh;   // -1..1 across the screen
-    _sp.setZ(i, _bulge * Math.max(0, 1 - (nx * nx + ny * ny) * 0.5));  // peak at centre, flat at edges
+    const nx = _sp.getX(i) / _hw, ny = _sp.getY(i) / _hh;
+    _sp.setZ(i, _bulge * (1 - nx * nx * 0.55) * (1 - ny * ny * 0.55));
   }
   screenGeo.computeVertexNormals();
   const screen = new THREE.Mesh(screenGeo, screenMat);
-  screen.position.set(lx(sx), ly(sy), lz(fz - 0.06));   // edges sit back in the well; centre bulges to ~fz-0.01
+  screen.position.set(X0, Y0, lz(fz - 0.155));   // the crown stops just short of the silver face
   section.add(screen);
   CRT.screen = screen;
 
@@ -706,12 +618,14 @@ function _buildCrtTv() {
   badge.renderOrder = 2;
   section.add(badge);
 
-  // Power LED on the frame, lower-left of the screen.
-  const led = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.02, 12), ledMat);
-  led.rotation.x = Math.PI / 2;
-  led.position.set(lx(sx - openW / 2 - bezT - 0.02), ly(sy - openH / 2), lz(fz + 0.02));
+  // Power lamp in a turned collar, lower-left of the screen.
+  const ledX = lx(sx - openW / 2 - bezT - 0.03), ledY = ly(sy - openH / 2 - 0.10);
+  sec.add('chrome', new THREE.TorusGeometry(0.026, 0.008, 8, 24), CHROME, ledX, ledY, lz(fz + 0.032));
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.021, 14, 10), glow(0xff8a24, 1.7));
+  led.position.set(ledX, ledY, lz(fz + 0.030));
   section.add(led);
 
+  yield;
   // ══ CONTROL PANEL — recessed into its window, baked faceplate + tactile overlays ══
   // (u,v) on the faceplate → local model coords (u:0=left, v:0=top). pZ is set BACK behind
   // the silver face so the dark faceplate sits in a well; the dials/knobs rise from it up
@@ -720,23 +634,19 @@ function _buildCrtTv() {
   const py = v => ly(panelY + (0.5 - v) * panelH);
   const pZ = lz(fz - 0.055);                          // = -0.055
 
-  // Charcoal cavity filling the window from behind + the recessed faceplate plane.
-  const panelBox = new THREE.Mesh(new THREE.BoxGeometry(panelW + bezT, panelH + bezT, 0.13), recessMat);
-  panelBox.position.set(lx(panelX), ly(panelY), lz(fz - 0.125));
-  section.add(panelBox);
+  // Charcoal cavity + slim chrome rim, then the recessed printed faceplate.
+  sec.add('matte', new THREE.BoxGeometry(panelW + bezT, panelH + bezT, 0.13), 0x050506, lx(panelX), ly(panelY), lz(fz - 0.125));
+  sec.add('chrome', chromeRim(panelW, panelH, panelR), CHROME, lx(panelX), ly(panelY), 0);
   const faceplate = new THREE.Mesh(new THREE.PlaneGeometry(panelW, panelH), panelMat);
   faceplate.position.set(lx(panelX), ly(panelY), pZ);
   section.add(faceplate);
   CRT.faceplate = faceplate;
 
-  // ── The two big channel dials ── chrome ring + dark glossy cap + white pointer.
-  // Each dial is its OWN group (positioned at the dial centre, children at relative offsets) so
-  // the whole dial can spin about its screen-facing axis (group.rotation.z) for the channel-turn
-  // feedback. A generous invisible hit disc rides on top of each as the raycast tap target — it
-  // renders nothing (material.visible:false) but still registers pointer hits.
-  const ringGeo = new THREE.TorusGeometry(panelW * 0.20, panelW * 0.022, 8, 36);
-  const capGeo  = new THREE.CylinderGeometry(panelW * 0.15, panelW * 0.14, 0.07, 36);
-  const ptrGeo  = new THREE.BoxGeometry(0.012, panelW * 0.12, 0.012);
+  // ── The two big channel dials ── milled chrome skirt, gloss cap, and the raised finger bar.
+  // Each dial is its OWN group (at the dial centre) so the whole thing can spin about its
+  // screen-facing axis (group.rotation.z) for the channel-turn feedback. A generous invisible hit
+  // disc rides on top as the raycast target — it renders nothing (material.visible:false) but
+  // still registers pointer hits.
   const hitGeo  = new THREE.CircleGeometry(panelW * 0.26, 24);
   const hitMat  = new THREE.MeshBasicMaterial({ visible: false });
   // Shared ring-glow behind each dial — additive, opacity driven in update() (off in the cabinet,
@@ -750,76 +660,75 @@ function _buildCrtTv() {
   CRT.channelDials = [];
   CRT.channelHits  = [];
   // VHF dial = next channel (+1); UHF dial = previous channel (-1).
-  [{ d: PANEL.vhfDial, dir: 1 }, { d: PANEL.uhfDial, dir: -1 }].forEach(({ d, dir }) => {
+  for (const { d, dir } of [{ d: PANEL.vhfDial, dir: 1 }, { d: PANEL.uhfDial, dir: -1 }]) {
+    yield;
     const dg = new THREE.Group();
     dg.position.set(px(d.u), py(d.v), 0);
     const glow = new THREE.Mesh(glowGeo, glowMat);
     glow.position.z = pZ + 0.012;   // behind the ring/cap so it haloes out around the rim
     glow.renderOrder = 4;
     dg.add(glow);
-    const ring = new THREE.Mesh(ringGeo, chromeSecMat);
-    ring.position.z = pZ + 0.02;
-    dg.add(ring);
-    const cap = new THREE.Mesh(capGeo, dialCapMat);
-    cap.rotation.x = Math.PI / 2;
-    cap.position.z = pZ + 0.05;
-    dg.add(cap);
-    const ptr = new THREE.Mesh(ptrGeo, pointerMat);
-    ptr.position.set(0, panelW * 0.06, pZ + 0.09);
+    const dk = new Kit(), R = panelW * 0.175;
+    dk.add('chrome', new THREE.CylinderGeometry(R * 1.10, R * 1.13, 0.016, 64), CHROME, 0, 0, pZ + 0.010, Math.PI / 2);
+    dk.add('chrome', flutedKnob(R, 0.060, 48, 0.05, 0.05), 0xa9a9a8, 0, 0, pZ + 0.016, Math.PI / 2);
+    dk.add('gloss', new THREE.CylinderGeometry(R * 0.70, R * 0.74, 0.022, 48), BLACK, 0, 0, pZ + 0.078, Math.PI / 2);
+    dk.add('gloss', loft([[R * 0.42, R * 1.36, R * 0.2, 0], [R * 0.38, R * 1.32, R * 0.19, 0.040], [R * 0.30, R * 1.24, R * 0.15, 0.052], [R * 0.22, R * 1.16, R * 0.11, 0.054]], 6), 0x141416, 0, 0, pZ + 0.086, Math.PI / 2);
+    dk.into(dg, mats);
+    const ptr = new THREE.Mesh(roundedBox(0.012, R * 0.42, 0.006, 0.0025), pointerMat);
+    ptr.position.set(0, R * 0.36, pZ + 0.142);
     dg.add(ptr);
     const hit = new THREE.Mesh(hitGeo, hitMat);
-    hit.position.z = pZ + 0.1;
+    hit.position.z = pZ + 0.15;
     hit.userData.chDir = dir;
     dg.add(hit);
     section.add(dg);
     CRT.channelDials.push({ group: dg, dir, turnTo: 0 });
     CRT.channelHits.push(hit);
-  });
+  }
 
-  // ── Four small knobs (FINE/VOL, CONTRAST, COLOR TONE, COLOR) ──
-  const smallKnobGeo = new THREE.CylinderGeometry(panelW * 0.075, panelW * 0.068, 0.06, 24);
-  const colorKnobGeo = new THREE.CylinderGeometry(panelW * 0.065, panelW * 0.06, 0.055, 24);
-  [PANEL.fineKnob, PANEL.contKnob].forEach(k => {
-    const knob = new THREE.Mesh(smallKnobGeo, knobMat);
-    knob.rotation.x = Math.PI / 2;
-    knob.position.set(px(k.u), py(k.v), pZ + 0.04);
-    section.add(knob);
-    const notch = new THREE.Mesh(new THREE.BoxGeometry(0.01, panelW * 0.055, 0.02), pointerMat);
-    notch.position.set(px(k.u), py(k.v) + panelW * 0.03, pZ + 0.072);
+  yield;
+  // ── Four small knobs (FINE/VOL, CONTRAST, COLOR TONE, COLOR) ── knurled, with an inlaid notch.
+  const smallKnob = (k, r, bin, col) => {
+    sec.add('chrome', new THREE.CylinderGeometry(r * 1.14, r * 1.18, 0.010, 32), 0x8c8c8b, px(k.u), py(k.v), pZ + 0.006, Math.PI / 2);
+    sec.add(bin, flutedKnob(r, 0.075, 20, 0.07), col, px(k.u), py(k.v), pZ + 0.010, Math.PI / 2);
+    const notch = new THREE.Mesh(roundedBox(0.008, r * 0.62, 0.006, 0.002), pointerMat);
+    notch.position.set(px(k.u), py(k.v) + r * 0.5, pZ + 0.083);
     section.add(notch);
-  });
-  [PANEL.toneKnob, PANEL.colorKnob].forEach(k => {
-    const knob = new THREE.Mesh(colorKnobGeo, toneTopMat);
-    knob.rotation.x = Math.PI / 2;
-    knob.position.set(px(k.u), py(k.v), pZ + 0.04);
-    section.add(knob);
-    const notch = new THREE.Mesh(new THREE.BoxGeometry(0.01, panelW * 0.05, 0.02), pointerMat);
-    notch.position.set(px(k.u), py(k.v) + panelW * 0.028, pZ + 0.07);
-    section.add(notch);
-  });
+  };
+  smallKnob(PANEL.fineKnob, panelW * 0.066, 'chrome', 0xb2b2b0); smallKnob(PANEL.contKnob, panelW * 0.066, 'chrome', 0xb2b2b0);
+  smallKnob(PANEL.toneKnob, panelW * 0.056, 'gloss', 0x17171a); smallKnob(PANEL.colorKnob, panelW * 0.056, 'gloss', 0x17171a);
 
-  // ── AUTO COLOR AFT pushbutton ──
-  const autoBtn = new THREE.Mesh(new THREE.BoxGeometry(panelW * 0.16, panelH * 0.03, 0.035), dialCapMat);
-  autoBtn.position.set(px(PANEL.autoBtn.u), py(PANEL.autoBtn.v), pZ + 0.025);
-  section.add(autoBtn);
-
-  // ── Three coloured pushbuttons (orange / green / blue emissive) ──
-  const ovalGeo = new THREE.BoxGeometry(panelW * 0.14, panelH * 0.022, 0.03);
-  [btnOrangeMat, btnGreenMat, btnBlueMat].forEach((mat, i) => {
-    const ov = new THREE.Mesh(ovalGeo, mat);
-    ov.position.set(px(PANEL.ovals[i].u), py(PANEL.ovals[i].v), pZ + 0.022);
-    section.add(ov);
+  // ── AUTO COLOR AFT pushbutton + three lit programme buttons ──
+  sec.add('gloss', keycap(panelW * 0.15, panelH * 0.028, 0.040, 0.012), 0x2a2a2d, px(PANEL.autoBtn.u), py(PANEL.autoBtn.v), pZ, Math.PI / 2);
+  [0xff8a24, 0x33d66a, 0x36a8ff].forEach((hex, i) => {
+    const o = PANEL.ovals[i];
+    sec.add('chrome', loft([[panelW * 0.085, panelH * 0.030, 0.03, 0], [panelW * 0.080, panelH * 0.028, 0.03, 0.012]], 5), 0x9a9a98, px(o.u), py(o.v), pZ, Math.PI / 2);
+    const lit = new THREE.Mesh(keycap(panelW * 0.066, panelH * 0.022, 0.034, 0.018), glow(hex, 0.55));
+    lit.rotation.x = Math.PI / 2; lit.position.set(px(o.u), py(o.v), pZ + 0.002);
+    section.add(lit);
   });
 
-  // ── Earphone jacks ──
-  const jackGeo = new THREE.CylinderGeometry(panelW * 0.028, panelW * 0.028, 0.04, 16);
+  yield;
+  // ── Speaker ── machined louvres standing over a black well.
+  const gx = px(0.34), gw = panelW * 0.54, gTop = 0.572, gBot = 0.788, nL = 15;
+  sec.add('matte', roundedBox(gw, (gBot - gTop) * panelH, 0.006, 0.002), 0x010101, gx, py((gTop + gBot) / 2), pZ + 0.002);
+  for (let i = 0; i < nL; i++) sec.add('alu', roundedBox(gw - 0.02, panelH * 0.0072, 0.020, 0.005), 0x2b2b2d, gx, py(gTop + (i + 0.5) / nL * (gBot - gTop)), pZ + 0.014, -0.45);
+  [-1, 0, 1].forEach(k => sec.add('alu', roundedBox(0.012, (gBot - gTop) * panelH, 0.022, 0.004), 0x2b2b2d, gx + k * (gw / 2 - 0.006), py((gTop + gBot) / 2), pZ + 0.012));
+
+  yield;
+  // ── Earphone jacks ── hex nut, collar and bore; plate screws in the corners.
   PANEL.jacks.forEach(j => {
-    const jk = new THREE.Mesh(jackGeo, jackMat);
-    jk.rotation.x = Math.PI / 2;
-    jk.position.set(px(j.u), py(j.v), pZ + 0.015);
-    section.add(jk);
+    sec.add('chrome', new THREE.CylinderGeometry(panelW * 0.034, panelW * 0.034, 0.014, 6), 0x9a9a98, px(j.u), py(j.v), pZ + 0.007, Math.PI / 2);
+    sec.add('chrome', new THREE.TorusGeometry(panelW * 0.019, panelW * 0.006, 8, 20), CHROME, px(j.u), py(j.v), pZ + 0.017);
+    sec.add('matte', new THREE.CircleGeometry(panelW * 0.016, 16), 0x000000, px(j.u), py(j.v), pZ + 0.016);
   });
+  [[0.045, 0.012], [0.955, 0.012], [0.045, 0.988], [0.955, 0.988]].forEach(([u, v], i) => {
+    sec.add('chrome', screwHead(0.016), 0x8c8c8b, px(u), py(v), pZ, Math.PI / 2);
+    sec.add('matte', new THREE.BoxGeometry(0.024, 0.004, 0.003), 0x000000, px(u), py(v), pZ + 0.0105, 0, 0, 0.5 + i);
+  });
+  sec.into(section, mats);
 
+  yield;
   // ── Focus halo: a glowing frame lying just in front of the section, signalling it's ready
   //    to be brought into focus. Sized a touch larger than the combined content; pulsed in
   //    update(). Hidden once focused (and in any non-open phase). ──
@@ -841,99 +750,82 @@ function _buildCrtTv() {
   g.add(section);
   CRT.section = section;
 
-  // ── Bottom vent slot across the lower silver rail (kept below both punched windows) ──
-  const vents = new THREE.Mesh(new THREE.PlaneGeometry(WF * 0.62, H * 0.035), ventMat);
-  vents.position.set(-WF * 0.06, -H * 0.465, fz + 0.005);
-  g.add(vents);
+  // ── Lower rail ── a run of fine pressed slots beneath the screen.
+  for (let i = 0; i < 44; i++) kit.add('matte', roundedBox(0.018, 0.075, 0.006, 0.0025), 0x040404, sx - openW / 2 + 0.55 + i * 0.042, -H * 0.466, fz + 0.029);
 
-  // ══ TOP: carry handle + telescoping antenna ══
-  // Chrome carry handle — a low flat loop near the rear-centre of the top.
-  const handleBarGeo = new THREE.BoxGeometry(W * 0.34, 0.05, 0.05);
-  const handleBar = new THREE.Mesh(handleBarGeo, chromeMat);
-  handleBar.position.set(0, H / 2 + 0.10, -D * 0.06);
-  g.add(handleBar);
-  const handlePostGeo = new THREE.BoxGeometry(0.05, 0.13, 0.05);
-  [-1, 1].forEach(sx2 => {
-    const post = new THREE.Mesh(handlePostGeo, chromeMat);
-    post.position.set(sx2 * W * 0.16, H / 2 + 0.04, -D * 0.06);
-    g.add(post);
-  });
+  yield;
+  // ── Folding carry handle ── one bent chrome bar on turned bosses.
+  const hz = -D * 0.02, hy = CH / 2, hw = W * 0.17;
+  const bar = new THREE.CatmullRomCurve3([[-hw, 0], [-hw, 0.10], [-hw + 0.05, 0.155], [-hw + 0.14, 0.17], [0, 0.175], [hw - 0.14, 0.17], [hw - 0.05, 0.155], [hw, 0.10], [hw, 0]].map(q => new THREE.Vector3(q[0], q[1], 0)), false, 'catmullrom', 0.4);
+  kit.add('chrome', new THREE.TubeGeometry(bar, 60, 0.026, 12), CHROME, 0, hy, hz);
+  kit.add('gloss', new THREE.CylinderGeometry(0.040, 0.040, hw * 1.1, 20), 0x141416, 0, hy + 0.174, hz, 0, 0, Math.PI / 2);   // grip
+  [-1, 1].forEach(k => kit.add('chrome', new THREE.CylinderGeometry(0.052, 0.062, 0.03, 24), CHROME, k * hw, hy + 0.012, hz));
 
-  // Telescoping antenna — a brushed base + two thin chrome rods rising and splaying back.
-  const antBase = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.06, 16), frameMat);
-  antBase.position.set(W * 0.22, H / 2 + 0.03, -D * 0.18);
-  g.add(antBase);
-  const rodLen = S * 0.95;
-  const rodGeo = new THREE.CylinderGeometry(0.006, 0.012, rodLen, 10);
-  rodGeo.translate(0, rodLen / 2, 0);
+  yield;
+  // ── Rabbit ears ── bakelite dome, ball pivots, five-section telescoping masts.
+  const ax = W * 0.27, az = -D * 0.16;
+  kit.add('gloss', new THREE.SphereGeometry(0.19, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2).scale(1.25, 0.52, 1), 0x151416, ax, hy, az);
+  kit.add('chrome', new THREE.CylinderGeometry(0.242, 0.246, 0.016, 48), CHROME, ax, hy + 0.006, az);
   [-1, 1].forEach(side => {
-    const ear = new THREE.Group();
-    ear.position.set(W * 0.22, H / 2 + 0.06, -D * 0.18);
-    ear.rotation.z = side * 0.42;
-    ear.rotation.x = -0.30;
-    const rod = new THREE.Mesh(rodGeo, chromeMat);
-    ear.add(rod);
-    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.016, 10, 8), chromeMat);
-    tip.position.y = rodLen;
-    ear.add(tip);
-    g.add(ear);
+    const ear = new Kit(), eg = new THREE.Group();
+    ear.add('chrome', new THREE.SphereGeometry(0.034, 18, 12), CHROME);
+    let y = 0.02;
+    [0.0150, 0.0125, 0.0100, 0.0078, 0.0056].forEach((r, i) => {
+      const L = S * (0.24 - i * 0.022);
+      ear.add('chrome', new THREE.CylinderGeometry(r, r, L, 12), CHROME, 0, y + L / 2, 0);
+      ear.add('chrome', new THREE.CylinderGeometry(r * 1.25, r * 1.25, 0.018, 12), 0x9a9a98, 0, y + L, 0);
+      y += L;
+    });
+    ear.add('chrome', new THREE.SphereGeometry(0.017, 14, 10), CHROME, 0, y + 0.01, 0);
+    ear.into(eg, mats);
+    eg.position.set(ax + side * 0.09, hy + 0.085, az); eg.rotation.set(-0.30, 0, -side * 0.44);
+    g.add(eg);
   });
 
-  // ── Feet (dark, bottom corners) ──
-  const footMat = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.8, metalness: 0.0 });
-  const footGeo = new THREE.BoxGeometry(W * 0.07, H * 0.06, D * 0.07);
-  [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([fxs, fzs]) => {
-    const foot = new THREE.Mesh(footGeo, footMat);
-    foot.position.set(fxs * (W / 2 - W * 0.09), -H / 2 - H * 0.02, fzs * (D / 2 - D * 0.1));
-    g.add(foot);
+  yield;
+  // ── Legs ── short splayed walnut pegs on brass ferrules.
+  [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([a, b]) => {
+    const lxp = a * (W / 2 - 0.42), lzp = b > 0 ? fz - 0.40 : zb + 0.35;
+    kit.add('wood', boxUV(new THREE.CylinderGeometry(0.075, 0.050, 0.17, 24), 0.42), WALNUT, lxp + a * 0.012, -CH / 2 - 0.075, lzp, -b * 0.16, 0, a * 0.16);
+    kit.add('chrome', new THREE.CylinderGeometry(0.053, 0.045, 0.05, 24), BRASS, lxp + a * 0.029, -CH / 2 - 0.180, lzp + b * 0.017, -b * 0.16, 0, a * 0.16);
   });
+  kit.into(g, mats);
 
   return g;
 }
 
 // Per-field build steps — each idempotent (skips a field already built), so they run either
-// all-at-once (_buildCrtAssets, the open-time fallback) or one-per-idle-tick (_crtIdlePrebuild,
-// the on-approach preload). The ExtrudeGeometry model + the panel canvas are the heavy ones.
+// all-at-once (_buildCrtAssets, the open-time fallback) or one at a time (_crtBuildStep,
+// the core's prebuild queue). The ExtrudeGeometry model + the panel canvas are the heavy ones.
 function _crtAssetSteps() {
   return [
     () => { if (!CRT.staticTex)   { CRT.staticTex   = makeCrtStaticTex();   _initTex(CRT.staticTex); } },
     () => { if (!CRT.glareTex)    { CRT.glareTex    = makeCrtGlareTex();    _initTex(CRT.glareTex); } },
     () => { if (!CRT.logoTex)     { CRT.logoTex     = new THREE.TextureLoader().load('images/skindeep/image.png', _initTex); } },
     () => { if (!CRT.brushedTex)  { CRT.brushedTex  = makeCrtBrushedTex();  _initTex(CRT.brushedTex); } },
-    () => { if (!CRT.ventTex)     { CRT.ventTex     = makeCrtVentTex();     _initTex(CRT.ventTex); } },
     () => { if (!CRT.badgeTex)    { CRT.badgeTex    = makeCrtBadgeTex();    _initTex(CRT.badgeTex); } },
     () => { if (!CRT.haloTex)     { CRT.haloTex     = makeCrtHaloTex();     _initTex(CRT.haloTex); } },
     () => { if (!CRT.dialGlowTex) { CRT.dialGlowTex = makeCrtDialGlowTex(); _initTex(CRT.dialGlowTex); } },
-    () => { if (!CRT.woodTex)     { CRT.woodTex     = makeCrtWoodTex();     _initTex(CRT.woodTex); } },
+    () => { if (!CRT.woodTex)     { CRT.woodTex     = core.parts.woodGrain(77, '#1d0f07', '#4b2b17', '#7a4c2b'); _initTex(CRT.woodTex.map); _initTex(CRT.woodTex.bump); } },
     () => { if (!CRT.panelTex)    { CRT.panelTex    = makeCrtPanelTex();    CRT.panelTex.anisotropy = MAX_ANISO; _initTex(CRT.panelTex); } },
-    () => { if (!CRT._model)      { CRT._model      = _buildCrtTv(); } },
+    () => { core.parts.studioEnv(renderer); },
+    core.sculpt(_buildCrtTv, m => { CRT._model = m; }),
+    () => { core.warm([CRT._model], { extraSpots: 1, toneMapping: THREE.ACESFilmicToneMapping }); },   // + its key light
+    () => { if (isMobile) core.warm([scene], { extraSpots: 1, toneMapping: THREE.ACESFilmicToneMapping, draw: false }); },
   ];
 }
 
-// Synchronous build — the open-time fallback if the player opens before the idle preload finishes.
-function _buildCrtAssets() {
-  if (CRT._built) return;
-  const steps = _crtAssetSteps();
-  for (let i = 0; i < steps.length; i++) steps[i]();
-  CRT._built = true;
+// Advance the build by one step; true while work remains. Called from the core's prebuild queue
+// (behind the splash, or at idle) and again on approach — the shared index means nothing runs twice.
+let _crtSteps = null, _crtStepIdx = 0;
+function _crtBuildStep() {
+  if (CRT._built) return false;
+  if (!_crtSteps) _crtSteps = _crtAssetSteps();
+  if (_crtSteps[_crtStepIdx]() !== true) _crtStepIdx++;      // true = this step has more to do
+  if (_crtStepIdx >= _crtSteps.length) { CRT._built = true; _crtSteps = null; }
+  return !CRT._built;
 }
-
-// On-approach preload (fired once by core's floater-loop proximity hook): build the assets one
-// slice per idle tick — so the first open is instant without a single long hitch during roam —
-// then pre-warm the tone-map shader programs.
-let _crtPrebuilding = false;
-function _crtIdlePrebuild() {
-  if (CRT._built || _crtPrebuilding) return;
-  _crtPrebuilding = true;
-  const steps = _crtAssetSteps();
-  let i = 0;
-  const step = () => {
-    if (i >= steps.length) { CRT._built = true; _prewarmCrtToneMap(); return; }
-    steps[i++]();
-    scheduleIdle(step);
-  };
-  scheduleIdle(step);
-}
+function _buildCrtAssets() { while (_crtBuildStep()); }   // open-time fallback
 
 // ══ Tone-mapping override (mobile only) ══
 // Desktop already runs ACESFilmicToneMapping, whose smooth highlight rolloff renders the set as
@@ -977,25 +869,7 @@ function _restoreCrtToneMap() {
   _refreshSceneMaterials();
 }
 
-// Pre-compile the ACES tone-map shader variants once (mobile), during the on-approach idle
-// preload, so the scene-wide recompile that _applyCrtToneMap triggers is already cached when
-// the CRT actually opens — making the first open hitch-free. No visual change: toggle to ACES,
-// force the compile, then toggle straight back to the live NoToneMapping (whose variants were
-// already compiled at startup, so the restore is a cheap cached re-derive).
-let _crtToneWarmed = false;
 let _crtUIHidden = false;   // cached focus-hidden state so update() only toggles HUD classes on change
-function _prewarmCrtToneMap() {
-  if (!isMobile || _crtToneWarmed || crtPhase) return;
-  _crtToneWarmed = true;
-  const savedTM = renderer.toneMapping, savedExp = renderer.toneMappingExposure;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = CRT_TONEMAP_EXPOSURE;
-  _refreshSceneMaterials();
-  try { renderer.compile(scene, camera); } catch (e) {}   // compile + cache the ACES programs now
-  renderer.toneMapping = savedTM;
-  renderer.toneMappingExposure = savedExp;
-  _refreshSceneMaterials();   // back to the live (already-cached) NoToneMapping variants
-}
 
 function _openCrt(px, pz, openYaw) {
   if (crtPhase) return;
@@ -1535,7 +1409,7 @@ registerExhibit({
     if (CRT.halo) {
       if (crtPhase === 'open' && !crtWatching) {
         CRT.halo.visible = true;
-        CRT.haloMat.opacity = 0.45 + (Math.sin(ctx.t * 3.0) * 0.5 + 0.5) * 0.5;  // 0.45 → 0.95
+        CRT.haloMat.opacity = 0.18 + (Math.sin(ctx.t * 3.0) * 0.5 + 0.5) * 0.27;  // 0.18 → 0.45
         const sc = 1 + Math.sin(ctx.t * 3.0) * 0.02;
         CRT.halo.scale.set(sc, sc, 1);
       } else {
@@ -1600,7 +1474,5 @@ registerExhibit({
   },
 });
 
-// Pre-build the cabinet + textures (and warm the tone-map shaders) on approach, so the first
-// open is instant. core's floater-loop fires this once when the player nears the CRT floater,
-// then nulls it. Falls back to the synchronous _buildCrtAssets() in _openCrt if opened early.
-if (floaters[CRT.floaterIdx]) floaters[CRT.floaterIdx]._preload = _crtIdlePrebuild;
+// Built behind the splash, or at idle / on approach if it didn't fit. _openCrt finishes it if opened early.
+core.registerPrebuild(CRT.floaterIdx, _crtBuildStep);

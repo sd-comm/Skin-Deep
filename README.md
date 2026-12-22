@@ -26,12 +26,12 @@ The experience is intended to be **embedded as an `<iframe>`** on the Skin Deep 
 
 ```
 public/               — the web root served by Cloudflare Pages (the deployed site)
-  index.html          — markup + CSS; loads three.min.js then js/main.js (ES module)
+  index.html          — markup + CSS; loads three.min.js then app/main.js (ES module)
   three.min.js        — Three.js r128
-  js/                 — main.js (manifest), core.js (shared runtime), exhibits/
+  app/                — main.js (manifest), core.js (shared runtime), photo-worker.js (photo decoding),
+                        world/ (hall, pieces, modelling kit, GPU warm-up), exhibits/
   images/             — exhibition photo assets
-  orb_tex.webp        — Player orb texture
-  tile.webp           — Floor and wall tile texture
+  orb_tex.webp, tile.webp — legacy textures, no longer used
 
 optimize_textures.py  — dev-only texture compression script (not deployed)
 orb_tex.png / tile.png — source textures for re-optimising (not deployed)

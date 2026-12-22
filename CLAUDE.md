@@ -37,15 +37,25 @@ public/                          — Cloudflare Pages web root (the deployed sit
     tour.js        — scripted autopilot walkthrough; inert unless ?tour=1 (see below)
     core.js        — shared runtime: scene, player, lights, floaters, dust, input, tutorial,
                      minimap, the animation loop, the exhibition REGISTRY, and the carousel engine
+    world/         — the built environment (no exhibit logic; imported by core.js)
+      shading.js   — self-lit GLSL materials + shared uniforms `U`; bakes the girih star pattern
+      geometry.js  — modelling helpers: Merger, archBand/archWall/spandrel, bevelSolid, roundedBox
+      hall.js      — the octagonal hall (one merged mesh) + reflective floor
+      pieces.js    — the nine cut-glass pieces and the orb
+      warm.js      — GPU warm-up: compiles shaders off-thread, uploads models before first use
+      parts.js     — product-model kit exposed as `core.parts` (keycap, flutedKnob, loft, studioEnv…)
+    photo-worker.js — fetch + decode + flip photos off the main thread
     exhibits/      — one file per exhibition (alim-photographer, masjid-uncles, vinyl-crate,
                      crt-tv, babajis-britain, jummah-aesthetics, mpc-2000, outsaeda):
       alim-photographer.js   — floater 1, photo carousel (data + info card)
       masjid-uncles.js       — floater 2, photo carousel (data + info card)
       vinyl-crate.js         — floater 3, bespoke (records, disc-focus, SoundCloud embed)
+      babajis-britain.js     — floater 4, photo carousel (data + info card)
+      mpc-2000.js            — floater 5, bespoke (drum machine, pads trigger clips)
       crt-tv.js              — floater 6, bespoke (retro TV)
+      outsaeda.js, jummah-aesthetics.js — floaters 7 and 8, photo carousels (data + info card)
   images/          — exhibition photo assets (per-exhibit subfolders)
-  orb_tex.webp     — Player orb texture
-  tile.webp        — Floor and wall tile texture
+  orb_tex.webp, tile.webp — legacy textures, no longer referenced by the app
 
 (dev-only, NOT deployed: optimize_textures.py, orb_tex.png / tile.png source textures)
 ```
@@ -74,39 +84,40 @@ registerExhibit({
 `core` exposes: `THREE, scene, camera, renderer, player, isMobile, floaters`, timing/positioning
 (`CRATE_DIST, OPEN_DUR, CLOSE_DUR`), services (`setFloaterVisible, restoreFloater, setTriggerFloater,
 disposeObject3D, beginExhibitDPR/endExhibitDPR, setCD, hidePrompt, computeFocusTarget, syncCamera,
-showFocusEscapeHint/hideFocusEscapeHint, initTex, scheduleIdle, showToast`), input (`keys`), and
+showFocusEscapeHint/hideFocusEscapeHint, initTex, scheduleIdle, showToast`), warm-up (`registerPrebuild, sculpt,
+warm, loadPhotoTex` — see Performance rules), the modelling kit (`parts`), input (`keys`), and
 shared HUD element refs (`elPrompt, elAimReticle, elIprLabel, elIprIcon, elMmWrap, elUi, jZone`).
 
 **To ADD an exhibition:** create `app/exhibits/<name>.js`, `import { core } from '../core.js'`,
-build/cache its model + textures, and `core.registerExhibit({...})`. Then add ONE import line to
-`app/main.js`. Nothing in `core.js` or other exhibition files changes. Two bespoke pieces (crate,
-crt) are full self-contained modules; **photo carousels share an engine** — a new photo exhibit is
+build/cache its model + textures through `core.registerPrebuild`, and `core.registerExhibit({...})`. Then add ONE import line to
+`app/main.js`. Nothing in `core.js` or other exhibition files changes. The three bespoke pieces (crate,
+crt, mpc) are full self-contained modules; **photo carousels share an engine** — a new photo exhibit is
 just a data file calling `registerPhotoExhibit({ id, floater, paths, cardTex })`.
 
 ### Internal structure of `core.js`
 
 Logical sections separated by `// ══ SECTION NAME ══` headers:
 
-1. **PROCEDURAL TEXTURES** — `makeOrbTexture()` loads `orb_tex.png`; `makeFloaterTex(type)` generates emissive maps for 8 floater types; `makeExhibitFrameTex` + the carousel texture helpers (shared engine).
+1. **PROCEDURAL TEXTURES** — the shared carousel texture helpers. (Room surfaces are shader-generated in `world/shading.js`; there are no image textures for the room, orb or pieces.)
 
-2. **SCENE** — scene, renderer (ACES Filmic on desktop; off on mobile), fog, floor/walls/ceiling.
+2. **SCENE** — scene, renderer (ACES Filmic on desktop; off on mobile), fog, then `buildHall()`. Hall, floor, orb and pieces are **self-lit ShaderMaterials** sharing `U` — THREE lights only affect the exhibits' MeshStandard models. Reflections are real geometry: a `mirror` group (scale.y = -1) under a semi-transparent floor; anything that should reflect is added to it via `_addMirror`.
 
 3. **PLAYER / ORB** — player group with orb mesh + 3 nested point lights + blob shadow.
 
-4. **DUST MOTES** — 3 000 / 600 `BufferGeometry` particles. **Throttled to every 2nd frame.**
+4. **DUST MOTES** — 3 000 / 600 `BufferGeometry` particles, animated in the vertex shader (the CPU only updates uniforms).
 
-5. **FLOATERS** — 9 geometric objects (mesh, aura shell, orbit ring, shadow, light). Proximity drives emissive glow; `near.ref` is the floater within interact radius. Floaters with no registered exhibition just show a toast.
+5. **FLOATERS** — 9 cut-glass pieces (gem mesh, one slim bronze ring, plinth, beam), one in front of each of the hall's eight walls plus the centre. Proximity drives the glow; `near.ref` is the floater within interact radius. Floaters with no registered exhibition just show a toast.
 
 6. **INPUT** — WASD + arrows + `Space`/`E` (desktop); joystick + tap (mobile). Touch-look delegates focus-swipe to the active exhibition.
 
 7. **TOAST / TUTORIAL / PARTICLE TRAIL / MINIMAP** — UI systems (5-stage tutorial, 120px GTA-style minimap, etc.).
 
-8. **EXHIBITION REGISTRY** — `registerExhibit`, `registerPhotoExhibit`, `activeExhibit`, the `core` object, exports, `start()`.
+8. **EXHIBITION REGISTRY** — `registerExhibit`, `registerPhotoExhibit`, `activeExhibit`, the `core` object, exports, `start()` (compiles shaders, builds the bespoke models and picks the resolution, all behind the splash).
 
 9. **LOOP** — `requestAnimationFrame` loop (mobile 60 fps cap): movement, boundary clamp, orb pulse, room reveal, floater bob/proximity, generic interaction dispatch (`activeExhibit.open/dismiss/update`), then `activeExhibit?.update(ctx)`.
 
 The carousel ENGINE (photo orbit, focus slideshow, frame textures) lives in `core.js` as shared
-machinery; the bespoke crate/crt logic lives entirely in their own modules.
+machinery; the bespoke crate/crt/mpc logic lives entirely in their own modules.
 
 ### Guided tour (voice-over recording)
 
@@ -140,7 +151,7 @@ Adding an exhibit = one line in `ROUTE` plus a routine for its interaction model
 #### Exporting it to video
 
 `python export_tour.py` renders the whole walkthrough to `tour-1080p.mp4` — nothing is
-screen-recorded and nothing needs installing. It serves `public/` itself, drives the
+screen-recorded. It needs `python -m pip install websockets`. It serves `public/` itself, drives the
 local Chrome over the DevTools Protocol, and pipes frames into ffmpeg. Frames come from
 Chrome's compositor (`Page.startScreencast`), so other windows, the cursor and the
 browser's own UI can never appear in the shot. `--fps 60` for smoother still (~2x the
@@ -153,6 +164,9 @@ exporter advances that clock one frame at a time and takes the frame Chrome pain
 each step. So a render hitch only makes the export slower — it never reaches the video.
 Real-time capture was tried first and measured badly: on a plain camera pan 57% of its
 frames were duplicates (effectively ~13 fps with judder), versus none stepped.
+
+Known issue: Chrome sometimes goes >10 s without painting, and the exporter then reuses the previous frame
+(it lists these at the end). It predates the hall redesign and hasn't been investigated.
 
 Constraints, all measured — easy to undo by accident:
 
@@ -176,6 +190,18 @@ Constraints, all measured — easy to undo by accident:
 
 The capture carries no audio (the embeds are muted), which is what a voice-over wants.
 
+### Look and modelling rules
+
+Tasteful minimalism: pale plaster, near-neutral light with only a hint of each piece's colour, and Islamic
+ornament carved **tone on tone** (star lattice, spandrels, muqarnas). No gold trim, columns or cages.
+
+- **The hall is sized by the camera.** It trails the player by 4.6 units and the player clamps at ±15, so walls
+  (`WALL_AXIS` 21.5, `WALL_DIAG` 26.2) can't come closer without the camera passing through them.
+- **Bespoke objects are built with `core.parts`**: put each part in a `Kit` bin with its own colour, then `into(group, mats)`
+  merges per material, so hundreds of parts stay a handful of draw calls.
+- **Light them with `studioEnv`, not the orb.** The orb lights from below, which makes raised keys read as sunken;
+  use `dimsRoom()` to knock it back and let the prefiltered reflections do the shaping.
+
 ### Key constants
 
 | Constant | Value | Purpose |
@@ -193,9 +219,15 @@ These optimisations are already in place — all changes must stay consistent wi
 
 - **No DOM queries inside the loop** — cache all `getElementById` / `querySelector` refs as `const` at init time (in `core.js` just above `function animate()`, or at the top of an exhibition module for its own elements). Never query the DOM per-frame.
 - **Squared distance comparisons** — use `dx*dx + dz*dz < r*r` instead of `Math.sqrt(...) < r` everywhere except when the actual distance value is required.
-- **Throttle bulk attribute updates** — follow the `_moteFrame % 2 === 0` pattern for any new particle systems or per-frame array writes. Ask whether new work can run every 2nd frame or be skipped when the player hasn't moved.
-- **Never embed textures as base64** — always save image assets as separate files and load with `new THREE.TextureLoader().load('filename.png')`. New textures should be compressed to <2 MB (use `python optimize_textures.py` on the dev branch).
+- **Throttle bulk attribute updates** — animate new particle systems in the vertex shader like the dust motes; if an array must be rewritten, do it every 2nd frame. Ask whether new work can run every 2nd frame or be skipped when the player hasn't moved.
+- **Never embed textures as base64** — always save image assets as separate files and load photos with `core.loadPhotoTex(path, onReady)`, which decodes in a worker (`TextureLoader` decodes on the main thread). New textures should be compressed to <2 MB (use `python optimize_textures.py` on the dev branch).
 - **Dispose WebGL resources explicitly** — geometries, materials, and textures created dynamically must call `.dispose()` and be set to `null` when no longer needed.
+- **Nothing compiles at open.** A new program costs 100–1300 ms in one frame. Bespoke models are built by
+  `core.registerPrebuild(floaterIdx, step)`: steps run behind the splash (3 s cap), the rest at idle or on approach.
+  Long builds are generators (`core.sculpt`, `yield` between sections). The last step must be `core.warm([model])`, with
+  `extraSpots` / `toneMapping` if opening changes the light count or tone mapping, since both are baked into programs.
+- **Changing DPR reallocates the framebuffer (60–150 ms).** `_calibrateDPR` picks it behind the splash; `_govern` only
+  reacts to a sustained slow median. Don't make it eager, and only switch while the picture is at rest.
 
 ## Code style
 
