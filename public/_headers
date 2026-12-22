@@ -19,6 +19,10 @@
 /*.html
   Cache-Control: public, max-age=0, must-revalidate
 
+# Baked mosque models: same stable-name problem as the code, so revalidate (a 304 when unchanged).
+/*.bin
+  Cache-Control: public, max-age=0, must-revalidate
+
 # Textures (.webp) match no other rule — cache a day; bump/purge in the dashboard on the rare swap.
 /*.webp
   Cache-Control: public, max-age=86400

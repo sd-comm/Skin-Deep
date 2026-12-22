@@ -24,6 +24,7 @@
 <link rel="modulepreload" href="app/exhibits/vinyl-crate.js">
 <link rel="modulepreload" href="app/exhibits/crt-tv.js">
 <link rel="modulepreload" href="app/exhibits/mpc-2000.js">
+<link rel="modulepreload" href="app/mosques/door.js">
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body { background: #000; overflow: hidden; font-family: 'Georgia', serif; }
@@ -141,6 +142,7 @@
     border: 1px solid rgba(255,200,100,0.5); border-radius: 4px;
     background: rgba(0,0,0,0.5); box-shadow: 0 0 7px rgba(255,180,60,0.3);
   }
+  #interact-prompt.door .ipr-label { padding: 7px 14px; border-radius: 16px; background: rgba(8,5,2,0.62); animation: none; }  /* over a daylit doorway */
   .ipr-icon {
     width: 52px; height: 52px;
     border: 2px solid rgba(255,200,100,0.7); border-radius: 50%;
@@ -896,6 +898,30 @@
     #splash .splash-bar-fill { animation: none; transform: scaleX(1); }
   }
 
+  /* ── WORLDS ── the veil between the hall and a mosque, and the few controls shown inside one */
+  #world-veil {
+    position: fixed; inset: 0; z-index: 35; background: #0b0807;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+    opacity: 0; visibility: hidden; transition: opacity 0.6s ease, visibility 0s linear 0.6s;
+  }
+  #world-veil.visible { opacity: 1; visibility: visible; transition: opacity 0.6s ease; }
+  #world-title { font-size: clamp(24px, 4vw, 40px); letter-spacing: 0.12em; color: rgba(245,232,214,0.94); text-align: center; }
+  #world-place { font-size: 13px; letter-spacing: 0.14em; color: rgba(245,225,200,0.55); font-style: italic; white-space: pre; }
+  #world-bar { width: 184px; height: 1px; margin-top: 18px; background: rgba(245,225,200,0.16); overflow: hidden; }
+  #world-bar-fill { height: 100%; background: rgba(245,225,200,0.85); transform: scaleX(0); transform-origin: left; transition: transform 0.35s ease; }
+  #world-back, #world-hint {
+    position: fixed; z-index: 28; font-family: Georgia, serif; color: rgba(255,240,220,0.92);
+    background: rgba(20,12,8,0.50); border: 1px solid rgba(255,235,210,0.22); border-radius: 20px;
+    opacity: 0; visibility: hidden; transition: opacity 0.5s ease, visibility 0s linear 0.5s;
+  }
+  #world-back { top: 14px; right: 14px; padding: 7px 14px; font-size: 11px; letter-spacing: 0.08em; cursor: pointer; }
+  #world-back:hover, #world-back:focus-visible { background: rgba(20,12,8,0.75); border-color: rgba(255,235,210,0.5); outline: none; }
+  #world-hint { bottom: 26px; left: 50%; transform: translateX(-50%); padding: 9px 18px; font-size: 12px; white-space: nowrap; pointer-events: none; }
+  #world-hint kbd { font: inherit; padding: 1px 6px; border: 1px solid rgba(255,235,210,0.3); border-radius: 4px; }
+  #world-hint.visible, .in-world #world-back { opacity: 1; visibility: visible; transition: opacity 0.5s ease; }
+  .in-world #ui, .in-world #minimap-wrap, .in-world #interact-prompt, .in-world #toast, .in-world #tut-overlay, .in-world #tut-guide-dot { display: none !important; }
+  @media (pointer: coarse) { .in-world #joystick-zone { opacity: 1; pointer-events: auto; } #world-hint { bottom: 176px; font-size: 11px; } }
+
 </style>
 </head>
 <body>
@@ -1043,6 +1069,9 @@
   <div id="minimap-label">map</div>
   <div id="minimap-progress" aria-hidden="true">0 / 0</div>
 </div>
+<div id="world-veil" role="status"><div id="world-title"></div><div id="world-place"></div><div id="world-bar"><div id="world-bar-fill"></div></div></div>
+<button id="world-back" type="button">Return to the exhibition</button>
+<div id="world-hint"></div>
 <div id="mobile-controls">
   <div id="joystick-zone">
     <div id="joystick-base"></div>

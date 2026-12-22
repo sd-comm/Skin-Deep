@@ -1083,6 +1083,7 @@ renderer.domElement.addEventListener('touchstart', e => {
     }
 });
 renderer.domElement.addEventListener('touchmove', e => {
+  if (activeWorld) return;
   if (exhibitPhase === 'open') {
     if (exhibitFocusPhase === 'focused') {
       for (const t of e.changedTouches) {
@@ -1376,15 +1377,17 @@ function _tickTutPreview() {
 
 // Direct-link shortcut: ?goto=crate skips tutorial and teleports to the vinyl crate
 const _PARAMS = new URLSearchParams(location.search);
-if (_PARAMS.get('goto') === 'crate') {
+if (_PARAMS.get('goto')) {                       // 'crate', or a mosque id (see mosques/door.js)
   _tutOverlay.style.opacity = '0';
   tutStage = 5;
   _tutGuideDot.classList.remove('visible');
   roomRevealed = true;
   _revealFloaters();            // direct link skips the welcome interaction, so reveal the room now
-  const _cf = floaterData[3];   // the vinyl crate's floater (see js/exhibits/vinyl-crate.js)
-  player.position.set(_cf.pos[0], 0, _cf.pos[2] + 3);
-  yaw = Math.PI;
+  if (_PARAMS.get('goto') === 'crate') {
+    const _cf = floaterData[3];   // the vinyl crate's floater (see app/exhibits/vinyl-crate.js)
+    player.position.set(_cf.pos[0], 0, _cf.pos[2] + 3);
+    yaw = Math.PI;
+  }
 } else {
   setTimeout(() => _tutShow(0), 900);
 }
@@ -1569,7 +1572,7 @@ const _projTmp = new THREE.Vector3();
 function _syncCamera() {
   const camX = player.position.x - Math.sin(yaw) * 4.6;
   const camZ = player.position.z - Math.cos(yaw) * 4.6;
-  camera.position.lerp(_camTarget.set(camX, player.position.y + 3.05, camZ), 0.1);
+  camera.position.lerp(_camTarget.set(camX, player.position.y + 3.05, Math.min(camZ, WALL_AXIS - 0.3)), 0.1);
   camera.lookAt(player.position.x, player.position.y + 1.9, player.position.z);
   camera.updateMatrixWorld();
 }
@@ -1983,6 +1986,7 @@ const _MOBILE_TARGET = 1 / 60;
 let _mmFrame   = 0;
 // Cached per-frame DOM state — only touch the DOM when the value actually changes.
 let _promptLastX = -1, _promptLastY = -1;
+let _promptDoor = null;            // the door the prompt is currently written for
 let _keySpaceActive = false;
 
 // ── ADAPTIVE RESOLUTION SCALING ──
@@ -2226,6 +2230,7 @@ function _promptClickArmed() {
 }
 if (renderer && renderer.domElement && !isMobile) {
   renderer.domElement.addEventListener('click', e => {
+    if (activeWorld) return;
     // A focused exhibit card: a click may open a link hotspot — handle it and stop.
     if (exhibitFocusPhase === 'focused') { _tryOpenExhibitLink(e.clientX, e.clientY); return; }
     // Dual interaction: while any interact/focus prompt is up, a click behaves like Space. Mirrors
@@ -2239,6 +2244,7 @@ if (renderer && renderer.domElement && !isMobile) {
   // Cursor affordance — a pointer over a live exhibit-card link, or whenever an interact/focus
   // prompt is showing (so the click-to-interact / click-to-focus affordance reads).
   renderer.domElement.addEventListener('pointermove', e => {
+    if (activeWorld) return;
     let want = '';
     if (exhibitFocusPhase === 'focused') want = _exhibitHotspotAtClient(e.clientX, e.clientY) ? 'pointer' : '';
     else if (_promptClickArmed()) want = 'pointer';
@@ -2256,6 +2262,21 @@ if (renderer && renderer.domElement && !isMobile) {
 // A def is { id, floater (index), open(px,pz,yaw), isActive() } and may add an
 // optional update(dt,t,eDown,escDown) hook (populated as each exhibition is moved
 // into its own module). `activeExhibit` is the single open-arbitration reference.
+// ── Doors and worlds ── a door leads out of the hall into a world of its own (app/mosques/door.js).
+// While a world is active it owns the frame; the hall is simply not updated or drawn.
+//   door:  { x, z (wall plane, +Z wall), half, label, enter(), approach() }      world: { frame(dt, t) }
+const _doors = [];
+let activeWorld = null, _nearDoor = null, _hallDPR = null;
+function registerDoor(d) { _doors.push(d); }
+function setWorld(w, back) {
+  activeWorld = w;
+  for (const k in keys) keys[k] = false;
+  _warmupUntil = performance.now() + 1500; _govI = _govSlow = _govFast = 0;
+  if (w) { _hallDPR = [curDPR, _dprCeil]; return; }
+  if (_hallDPR) { [curDPR, _dprCeil] = _hallDPR; _hallDPR = null; _applyDPR(); }   // the hall's own resolution
+  if (back) { player.position.set(back.x, 0, back.z); yaw = back.yaw; iCD = 0.6; camera.position.set(back.x - Math.sin(yaw) * 4.6, 3.05, Math.min(back.z - Math.cos(yaw) * 4.6, WALL_AXIS - 0.3)); }
+}
+
 const _exhibitDefs = [];
 const _exhibitByFloaterRef = new Map();   // floater object -> def
 let activeExhibit = null;
@@ -2357,7 +2378,7 @@ const core = {
   // shared positioning / timing
   CRATE_DIST, OPEN_DUR: CRATE_OPEN_DUR, CLOSE_DUR: CRATE_CLOSE_DUR, EXHIBIT_DPR,
   // registry
-  registerExhibit,
+  registerExhibit, registerDoor, setWorld, getWorld: () => activeWorld, addMirror: _addMirror, joystick: _joy,
   // geometry helper — BoxGeometry with softened edges
   parts,
   // texture / scheduling helpers
@@ -2515,6 +2536,8 @@ function animate() {
   if (_nowTs >= _warmupUntil && !exhibitPhase && !activeExhibit && !_welcomeOpen) _govern(_frameMs, _nowTs);
   else _govI = _govSlow = 0;
 
+  if (activeWorld) { activeWorld.frame(dt, t); return; }
+
   _fwd.set(Math.sin(yaw), 0, Math.cos(yaw));
   _rgt.set(-Math.cos(yaw), 0, Math.sin(yaw));
   let moving = false;
@@ -2544,8 +2567,19 @@ function animate() {
     moving = true;
   }
 
-  player.position.x = Math.max(-BOUND, Math.min(BOUND, player.position.x));
-  player.position.z = Math.max(-BOUND, Math.min(BOUND, player.position.z));
+  // A revealed door opens a short passage through the +Z boundary; reaching the threshold walks you in
+  _nearDoor = null;
+  let _zMax = BOUND, _xMin = -BOUND, _xMax = BOUND;
+  if (roomRevealed && !activeExhibit && !exhibitPhase && !_PARAMS.has('tour')) for (let i = 0; i < _doors.length; i++) {
+    const d = _doors[i], dx = player.position.x - d.x, dz = player.position.z - d.z, d2 = dx * dx + dz * dz;
+    if (d2 < 130) d.approach();
+    if (Math.abs(dx) <= d.half + 0.02) _zMax = d.z - 1.2;
+    if (player.position.z > BOUND + 0.05) { _xMin = d.x - d.half; _xMax = d.x + d.half; }
+    if (d2 < 49 && dz > -7) _nearDoor = d;
+  }
+  player.position.x = Math.max(_xMin, Math.min(_xMax, player.position.x));
+  player.position.z = Math.max(-BOUND, Math.min(_zMax, player.position.z));
+  if (_nearDoor && player.position.z > _nearDoor.z - 2.4 && iCD <= 0) _nearDoor.enter();
   player.position.y = 0;
 
   // Heavy warm-up idle gate: true stillness includes camera pan, not just movement — WASD/joystick
@@ -2789,7 +2823,8 @@ function animate() {
       _elPrompt.style.top  = py + 'px';
       _promptLastX = px; _promptLastY = py;
     }
-    if (!_elPrompt.classList.contains('visible')) {
+    if (!_elPrompt.classList.contains('visible') || _promptDoor) {
+      _promptDoor = null; _elPrompt.classList.remove('door');
       const _seenHere = _isExhibitSeen(_exhibitByFloaterRef.get(near.ref));
       if (isMobile) {
         _elIprLabel.textContent = _seenHere ? 'tap to revisit' : 'tap';
@@ -2805,6 +2840,18 @@ function animate() {
       }
       _elPrompt.classList.add('visible');
     }
+  } else if (_nearDoor && !near.ref && iCD <= 0 && !exhibitOpen && !activeExhibit && !_welcomeOpen) {
+    _projTmp.set(_nearDoor.x, 2.1, _nearDoor.z).project(camera);
+    const vis = _projTmp.z < 1 && Math.abs(_projTmp.x) < 0.95;
+    _elPrompt.style.left = (_projTmp.x * 0.5 + 0.5) * window.innerWidth + 'px';
+    _elPrompt.style.top  = (-_projTmp.y * 0.5 + 0.5) * window.innerHeight + 'px';
+    _promptLastX = _promptLastY = -1;
+    if (_promptDoor !== _nearDoor) {
+      _promptDoor = _nearDoor;
+      _elIprLabel.innerHTML = `<span>${_nearDoor.label}</span>` + (isMobile ? '<span class="ipr-alt">tap, or walk through</span>' : '<span class="ipr-alt">walk through, or press <kbd>space</kbd></span>');
+      _elIprIcon.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="rgba(255,220,140,0.95)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="26" height="26"><path d="M5 21V11c0-4 4-5.5 7-8 3 2.5 7 4 7 8v10"/><path d="M3 21h18"/></svg>`;
+    }
+    _elPrompt.classList.toggle('visible', vis); _elPrompt.classList.add('door');
   } else {
     _elPrompt.classList.remove('visible');
   }
@@ -2871,6 +2918,9 @@ function animate() {
     _startExhibitUnfocus();
     _elPrompt.classList.remove('visible');
     iCD = 0.35;
+  } else if (eDown && !eWas && _nearDoor && !near.ref && iCD <= 0) {
+    _nearDoor.enter();
+    iCD = 1.5;
   // Normal floater interaction — open via the registry (generic; no hard-coded names)
   } else if(eDown&&!eWas&&near.ref&&iCD<=0){
     const f=near.ref;
@@ -3235,6 +3285,8 @@ function drawMinimap() {
   ctx.beginPath();                                   // the octagonal hall
   for (let i = 0; i < 8; i++) { const p = _MM_WALLS[i]; ctx.lineTo(...toMM(p[0], p[1])); }
   ctx.closePath(); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,240,215,0.9)'; ctx.lineWidth = 2.5;      // doorways
+  for (const d of _doors) { ctx.beginPath(); ctx.moveTo(...toMM(d.x - 1.7, d.z)); ctx.lineTo(...toMM(d.x + 1.7, d.z)); ctx.stroke(); }
 
   // Floater dots — colours precomputed once (see _mmDotFill/_mmDotCore)
   floaters.forEach((f, i) => {

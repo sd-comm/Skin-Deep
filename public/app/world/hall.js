@@ -17,6 +17,8 @@ const WALL_H = 8.4;
 const WARM = [1.0, 0.77, 0.54];
 const PLASTER = 0, BRONZE = 1, LATTICE = 2, LAMP = 3, FRIEZE = 4;
 const FLOOR_CELL = 1.7;
+// Doorways out of the hall (app/mosques/door.js): the bay beside the +Z portal. x/z = centre of the opening on the wall plane.
+export const DOORS = [{ wall: 0, bay: 1, x: -AXIS_LEN / 5, z: WALL_AXIS, half: 1.71, height: 3.4 + archRise(2.2, 1.2) }];
 
 const sat = (hex) => {                                     // piece colour → a breath of it in warm light
   const c = new THREE.Color(hex);
@@ -34,7 +36,7 @@ export function buildHall({ scene, mirror, renderer, isMobile, aniso, stations }
 
   // ── One bay ── built facing +Z in wall-local space (z = 0 is the wall plane), then placed.
   // `glow` null = a shallow blind arch; otherwise an open portal with a lit lattice behind.
-  function bay(M, w, a, s, c, glow) {
+  function bay(M, w, a, s, c, glow, door = false) {
     const at = (x, y, z) => { const v = new THREE.Vector3(x, y, z).applyMatrix4(M); return [v.x, v.y, v.z]; };
     const put = (geo, x, y, z, kind, lamp, g, uvS) =>
       m.add(geo, M.clone().multiply(mat4(x, y, z)), { aLamp: lamp, aGlow: g, aKind: kind }, uvS);
@@ -57,11 +59,12 @@ export function buildHall({ scene, mirror, renderer, isMobile, aniso, stations }
       for (const e of [-1, 1]) put(new THREE.BoxGeometry(t, fh + o, z), e * (fw / 2 + o), (fh + o) / 2, z / 2, PLASTER, up, carve);
       put(new THREE.BoxGeometry(fw + o * 2 + t, t, z), 0, fh + o, z / 2, PLASTER, up, carve);
     }
-    const inside = at(0, 0.8, -0.9), gIn = mul(glow, 0.85), N = isMobile ? 3 : 5, step = a * 0.075;
+    const inside = at(0, 0.8, -0.9), gIn = mul(glow, 0.85), N = isMobile || door ? 3 : 5, step = a * 0.075;
     for (let i = 0; i < N; i++) {                           // fine receding orders
       const o = a - step * i;
-      put(archBand(o + 0.02, o - step, s, c, 0.34, 0.03, seg), 0, 0, -0.10 - i * 0.24, PLASTER, i ? inside : front, i ? gIn : wash);
+      put(archBand(o + 0.02, o - step, s, c, 0.34, 0.03, seg), 0, 0, -0.10 - i * (door ? 0.42 : 0.24), PLASTER, i ? inside : front, i ? gIn : wash);
     }
+    if (door) { put(new THREE.BoxGeometry(a * 2, 0.04, 1.5), 0, 0, -0.75, PLASTER, inside, gIn); return; }   // open: door.js hangs the view behind
     const lw = (a - step * N) * 2 + 0.1, lh = top + 0.1, cell = 0.62;
     put(new THREE.PlaneGeometry(lw, lh), 0, lh / 2, -1.38, LATTICE, inside, glow, [lw / cell, lh / cell]);
     put(new THREE.BoxGeometry(lw + 0.3, 0.16, 0.5), 0, 0.08, -1.15, PLASTER, inside, gIn);
@@ -101,7 +104,7 @@ export function buildHall({ scene, mirror, renderer, isMobile, aniso, stations }
       wallHead(M, DIAG_LEN);
     } else {
       const w = AXIS_LEN / 5;
-      for (let i = -2; i <= 2; i++) i === 0 ? bay(M, w, 2.2, 3.4, 1.2, tint) : bay(on(i * w), w, 1.7, 3.4, 0.95, null);
+      for (let i = -2; i <= 2; i++) i === 0 ? bay(M, w, 2.2, 3.4, 1.2, tint) : DOORS.some(d => d.wall === k && d.bay === i) ? bay(on(i * w), w, 2.2, 3.4, 1.2, [1.25, 1.08, 0.88], true) : bay(on(i * w), w, 1.7, 3.4, 0.95, null);
       wallHead(M, AXIS_LEN);
     }
   }

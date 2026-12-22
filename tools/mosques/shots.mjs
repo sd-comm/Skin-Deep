@@ -1,0 +1,4 @@
+// node shots.mjs outDir name:x,y,z,yaw,pitch,fov ...   (yaw 180 = towards the prayer hall)
+import { open } from './chrome.mjs'; const [, , dir, ...v] = process.argv, lite = process.env.Q ? '?' + process.env.Q : '', [w, h] = (process.env.SIZE || '1280x720').split('x').map(Number);
+const c = await open('tools/mosques/view.html' + lite, { w, h }); try { await c.until('window.ready', 60000); console.log(c.log.join('\n').slice(0, 3000));
+  for (const s of v) { const [n, a] = s.split(':'); const r = await c.ev(`look(${a})`); await new Promise(r => setTimeout(r, 150)); await c.shot(`${dir}/${n}.jpg`); console.log(n, r, process.env.TIME ? await c.ev('time()') : process.env.PROF ? await c.ev('prof()') : ''); } const more = c.log.slice(1).join('\n'); if (more) console.log(more.slice(0, 2500)); } catch (e) { console.log(String(e).slice(0, 4000)); } finally { c.close(); } process.exit(0);
