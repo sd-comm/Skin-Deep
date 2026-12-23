@@ -2,6 +2,9 @@
 // feels, and the moving things — the crystal chandelier under the central dome, and the kites and pigeons.
 import { beadMaterial, birdMaterial } from './stone.js';
 import { surf } from './jama-masjid-surfaces.js';
+import { makeFlock } from './pigeons.js';
+import { makeCarousel } from './bird-carousel.js';
+import { PHOTOS } from './jama-masjid-photos.js';
 const at = (f) => new URL('../../mosques/jama-masjid/' + f, import.meta.url).href;
 const cell = (x, y, w, h) => [x / 4096, 1 - (y + h) / 4096, w / 4096, h / 4096];          // tools/mosques/atlas-layout.mjs
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -16,7 +19,8 @@ export const site = {
   // Eyes adapt: brighter under the vaults, and brighter still when looking away from the arcade
   exposure(p, d) { const deep = smooth(1.5, -5, p.z) * (Math.abs(p.x) < 36 ? 1 : 0), clo = Math.max(smooth(49, 51.5, Math.abs(p.x)), smooth(77, 80, p.z)) * 0.45, look = 0.5 - 0.5 * d.z; return 0.56 + deep * (0.9 + 2.1 * look) + clo; },
 
-  furnish({ THREE, scene, owned, lite }) {
+  async furnish(kit) {
+    const { THREE, scene, owned, lite } = kit;
     // ── Chandelier ── strings of crystal draped between brass hoops, as it hangs before the mihrab
     const beads = [], brass = [], rnd = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(7), Y = 6.15, tier = (n, r0, y0, r1, y1, sag, size, step) => {
       for (let i = 0; i < n; i++) { const a = (i + 0.5 * (step > .2)) / n * 6.28318, L = Math.hypot(r1 - r0, y1 - y0) * 1.12, m = Math.ceil(L / (size * 1.75)); for (let k = 0; k <= m; k++) { const t = k / m, r = r0 + (r1 - r0) * t, y = y0 + (y1 - y0) * t - sag * 4 * t * (1 - t) * 0.5, b = r + sag * 0.55 * Math.sin(t * Math.PI); beads.push([Math.cos(a) * b, Y + y, Math.sin(a) * b, size * (0.9 + 0.2 * rnd()), rnd(), 0]); } } };
@@ -41,6 +45,9 @@ export const site = {
     const bg = new THREE.InstancedBufferGeometry(), n = lite ? 34 : 70, a = new Float32Array(n * 4), b = new Float32Array(n * 4); bg.setAttribute('position', new THREE.Float32BufferAttribute(V.flat(), 3)); bg.setIndex(I);
     for (let i = 0; i < n; i++) { const kite = i % 5 === 0, s = rnd() < .5 ? -1 : 1, flock = i % 3; if (kite) { a.set([(rnd() - .5) * 90, 34 + rnd() * 34, (rnd() - .3) * 90, rnd() * 6.28], i * 4); b.set([s * (0.10 + rnd() * .08), 14 + rnd() * 26, 1.5, 0], i * 4); } else { a.set([[-6, 14, -24][flock] + rnd() * 7, [15, 22, 9][flock] + rnd() * 4, [34, 12, 52][flock] + rnd() * 6, flock * 2 + rnd() * 1.3], i * 4); b.set([[0.42, -0.34, 0.5][flock] * (.95 + .1 * rnd()), [22, 26, 15][flock] + rnd() * 4, 0.62, 0], i * 4); } }
     bg.setAttribute('iA', new THREE.InstancedBufferAttribute(a, 4)); bg.setAttribute('iB', new THREE.InstancedBufferAttribute(b, 4)); bg.instanceCount = n; const bm = birdMaterial(), birds = new THREE.Mesh(bg, bm); birds.frustumCulled = false; scene.add(birds); owned.push(bg, bm);
-    return { update(dt, t, cam) { group.visible = cam.position.z < 45; } };
+    // ── The crowd in the court ── where they are fed: open paving short of the tank, just clear of the east gate's shadow
+    const flock = makeFlock({ ...kit, site: 'jama-masjid' }, { at: { x: -2.6, z: 53.4 }, bowls: [[-4.7, 56.5], [-3.4, 56.9], [-1.9, 56.6]], avoid: [[-7.8, 38.2, 0.4], [7.8, 38.2, 0.4], [0, 37.5, 1.4]] });
+    const ring = await makeCarousel(kit, { flock, photos: PHOTOS, surf, atlas: { net: cell(3472, 16, 512, 512), star: cell(1232, 16, 240, 240), rose: cell(1776, 16, 480, 480) } });
+    return { spots: [ring.spot], update(dt, t, cam) { group.visible = cam.position.z < 45; ring.update(dt, cam); flock.update(dt, cam); } };
   },
 };

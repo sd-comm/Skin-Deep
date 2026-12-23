@@ -52,6 +52,9 @@ public/                          — Cloudflare Pages web root (the deployed sit
       mosque.js    — builds any mosque from its baked model: shadows, pool mirror, collision
       stone.js, light.js — stone/ornament/water/sky shaders; sun and sky shared with the offline bake
       jama-masjid.js, sultan-mosque.js — one site's data and furnishings (chandeliers, fans, birds)
+      pigeons.js, pigeon-model.js — a flock for any courtyard: feeds, parts for the visitor, wheels in a ring, lands
+      marker.js — the floating star over the flock: a mosque's version of the hall's pieces, saying "there is an exhibition here"
+      bird-carousel.js — the photo carousel that flock houses; jama-masjid-photos.js lists what hangs in its frames
       *-surfaces.js — that site's finishes
     photo-worker.js — fetch + decode + flip photos off the main thread
     exhibits/      — one file per exhibition (alim-photographer, masjid-uncles, vinyl-crate,
@@ -221,6 +224,7 @@ the mosque with the `SITE` environment variable (default `jama-masjid`), e.g. `S
 | `node visit.mjs out` | 1080p frame times, drag/touch look, leaks across re-entry (`MOBILE=1`) |
 | `node hall.mjs out` | end-to-end: hall → door → mosque → back, with frame times (`MOBILE=1`) |
 | `node doors.mjs [door] [out]` | walks into every hall doorway off-centre and at an angle: right mosque opens, nothing pushes the visitor sideways |
+| `node flock.mjs out [seq] [use] [path] [perf]` | the pigeons and their carousel: take-off and landing stills, every control, bird path continuity and clearances, frame times and leaks (`MOBILE=1`) |
 
 - **Re-bake after any change to geometry or `light.js`**; shader-only changes in `stone.js` don't need it.
 - Sun shadows are a depth map drawn once behind the veil; bounced light is per vertex, so big flat surfaces need subdividing (`b.L`).
@@ -234,6 +238,14 @@ the mosque with the `SITE` environment variable (default `jama-masjid`), e.g. `S
   visitor can walk right up to that whole wall. Never reposition them to fit a doorway; it reads as a glitch.
 - Anything lying on the hall floor must sit wholly above y = 0. The hall is drawn again mirrored, so a slab centred on the floor z-fights its reflection.
 - Headless frame times read 33 ms when the laptop is on battery saver; compare with a blank page before suspecting the scene.
+- **The pigeon carousel** (Jama Masjid court): fill a frame by replacing a `null` in `jama-masjid-photos.js` with `{ image, title, caption }`; the frame takes
+  the picture's shape. Another mosque gets one with `makeFlock(kit, {…})`, `makeCarousel(kit, { flock, photos, surf, atlas })` and its `spot` in `spots`.
+- The flock is a large handful on purpose (54 birds, 36 on mobile): several hundred felt like an infestation. In the air they fly as small groups spaced round
+  the circle (`TEAMS`), most of them within the frames' height.
+- `marker.js` hovers at the flock's centre, brightens as the visitor nears, lifts away while the carousel is open and settles again after. It keeps the
+  hall's grammar (one solid, one slim ring, a slow bob) in the mosque's stone; it has no collision, so the visitor passes under it.
+- Birds only ever move by their own velocity (`fly` in `pigeons.js`, 30 ticks a second, blended on the GPU). Never set a position at a change of mode;
+  steer instead, or the bird visibly jumps. `flock.screens` are the upright things they fly round.
 - **To add a mosque:** a model script + site + surfaces file, an entry in `tools/mosques/sites.mjs`, `LIGHT`, `MOSQUES` (`door.js`), and a bay in `DOORS` (`hall.js`).
 
 ### Look and modelling rules

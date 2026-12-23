@@ -115,7 +115,7 @@ export async function buildMosque(renderer, site, { lite = false, onProgress = (
     for (let i = 0; i < n; i++) { if (step(p, p.x + dx, p.z + dz)) { p.x += dx; p.z += dz; } else if (step(p, p.x + dx, p.z)) p.x += dx; else if (step(p, p.x, p.z + dz)) p.z += dz; else break; }
   };
 
-  const extra = await site.furnish?.({ THREE, scene, owned, S, lite, hideInMirror }); onProgress(0.94); await frame();
+  const extra = await site.furnish?.({ THREE, renderer, scene, owned, S, lite, hideInMirror }); onProgress(0.94); await frame();
   let expo = 0;
   const api = {
     scene, camera, S, floorAt, clear, walk, boom, solid, chunks, spots: extra?.spots || [],
