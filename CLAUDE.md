@@ -259,7 +259,7 @@ with the mosque; the pickable records, disc, turntable and fan are live. `tools/
 |---|---|
 | `record-shop.js` | the game: one act (riffle → hand → deck), the queue of timed moves, the deck's physics |
 | `technics-1200.js` | the turntable, disc and sleeves, one shared self-lit material |
-| `shop-guide.js` | the green record floating in the street, which leads the visitor through the door to the shelf |
+| `shop-guide.js` | the green record floating in the street, which leads the visitor through the door to the shelf, with an arrow under it and chevrons on the ground |
 | `records.js` | the fourteen records on the shelf, and the list of real covers. Names are invented. Sleeves are textured card in one to three flat tones with **no artwork** (the user's choice); titles appear only on spines, the slip on the back and the disc's label |
 | `record-music.js`, `-worker.js`, `-groove.js`, `-sound.js` | scores and synthesis, rendered in a worker; the worklet that reads the groove at the disc's speed; volume by distance |
 
