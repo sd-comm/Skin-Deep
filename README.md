@@ -6,7 +6,7 @@ The visitor navigates a dimly lit liminal space, acting as a digital art exhibit
 
 Two doorways in the hall lead out to walkable mosques: Jama Masjid in Old Delhi and Sultan Mosque in Singapore.
 
-In Jama Masjid's courtyard a small flock of pigeons takes off when you walk among them and circles a carousel of eight stone frames.
+In Jama Masjid's courtyard, under a floating stone star, a small flock of pigeons takes off when you walk among them and circles a carousel of eight stone frames.
 The frames are empty for now: list photographs in `public/app/mosques/jama-masjid-photos.js` to fill them.
 
 ---

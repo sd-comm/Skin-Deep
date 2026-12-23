@@ -53,6 +53,7 @@ public/                          — Cloudflare Pages web root (the deployed sit
       stone.js, light.js — stone/ornament/water/sky shaders; sun and sky shared with the offline bake
       jama-masjid.js, sultan-mosque.js — one site's data and furnishings (chandeliers, fans, birds)
       pigeons.js, pigeon-model.js — a flock for any courtyard: feeds, parts for the visitor, wheels in a ring, lands
+      marker.js — the floating star over the flock: a mosque's version of the hall's pieces, saying "there is an exhibition here"
       bird-carousel.js — the photo carousel that flock houses; jama-masjid-photos.js lists what hangs in its frames
       *-surfaces.js — that site's finishes
     photo-worker.js — fetch + decode + flip photos off the main thread
@@ -241,6 +242,8 @@ the mosque with the `SITE` environment variable (default `jama-masjid`), e.g. `S
   the picture's shape. Another mosque gets one with `makeFlock(kit, {…})`, `makeCarousel(kit, { flock, photos, surf, atlas })` and its `spot` in `spots`.
 - The flock is a large handful on purpose (54 birds, 36 on mobile): several hundred felt like an infestation. In the air they fly as small groups spaced round
   the circle (`TEAMS`), most of them within the frames' height.
+- `marker.js` hovers at the flock's centre, brightens as the visitor nears, lifts away while the carousel is open and settles again after. It keeps the
+  hall's grammar (one solid, one slim ring, a slow bob) in the mosque's stone; it has no collision, so the visitor passes under it.
 - Birds only ever move by their own velocity (`fly` in `pigeons.js`, 30 ticks a second, blended on the GPU). Never set a position at a change of mode;
   steer instead, or the bird visibly jumps. `flock.screens` are the upright things they fly round.
 - **To add a mosque:** a model script + site + surfaces file, an entry in `tools/mosques/sites.mjs`, `LIGHT`, `MOSQUES` (`door.js`), and a bay in `DOORS` (`hall.js`).

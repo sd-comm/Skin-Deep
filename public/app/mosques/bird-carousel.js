@@ -4,6 +4,7 @@
 import { stoneMaterial } from './stone.js';
 import { BAKE_MAX } from './light.js';
 import { LIT } from './pigeon-model.js';
+import { makeMarker } from './marker.js';
 const THREE = window.THREE, TAU = Math.PI * 2, { sin, cos, min, max, abs, hypot, exp, PI } = Math, clamp = (v, a, b) => max(a, min(b, v)), ease = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
 const ORBIT_R = 6.2, ORBIT_Y = 2.05, ORBIT_SPD = 0.04;           // the hall's height and pace; wider, so the trailing camera (4.6 m) rides inside
@@ -53,12 +54,12 @@ function frameMaterial(uniforms, surf, lite) {
     out vec3 vP, vN, vD, vE; out vec2 vUv, vG; out float vA, vL; flat out float vM, vT;
     void main() { vec4 p = modelMatrix * vec4(position, 1.0); vP = p.xyz; vN = normalize(mat3(modelMatrix) * normal); vec3 E = (vN.y > 0.0 ? mix(uEside, uEup, vN.y) : mix(uEside, uEdown, -vN.y)) * aK.z; vE = pow(E / ${BAKE_MAX.toFixed(2)}, vec3(1.0 / 3.0)); vD = normalize(vec3(0.0, 0.7, 0.0) + SUN_DIR * 0.5 + vN * 0.4); vA = aK.z; vUv = uv; vG = aG; vM = aK.x; vT = aK.y; vL = aK.w; gl_Position = projectionMatrix * viewMatrix * p; }`;
   const lit = LIT(lite ? 1 : 4).replace(/precision highp sampler2DShadow;|uniform sampler2DShadow uShadow, uFlock; uniform mat4 uShadowM, uFlockM;/g, '').replace(/float gateAt[^\n]*\n/, '');
-  swap('in vec2 vUv;', `in vec2 vUv, vG; in float vL; uniform float uShow; uniform sampler2DShadow uFlock; uniform mat4 uFlockM; ${lit}
+  swap('in vec2 vUv;', `in vec2 vUv, vG; in float vL; uniform float uShow, uLamp; uniform sampler2DShadow uFlock; uniform mat4 uFlockM; ${lit}
     float star(vec2 p) { vec2 q = abs(fract(p) - 0.5); return min(max(q.x, q.y), (q.x + q.y) * 0.70710678) - 0.35355; }                                    // eight-point stars, tip to tip
  `);
   swap('void main() {\n    vec3 Ng', 'void main() {\n    if (thin(uShow * smoothstep(0.7, 1.7, length(cameraPosition - vP)))) discard;\n    vec3 Ng');
   swap('atlas ? (abs(Ng.y) > 0.72 ? vP.xz : vec2(dot(vP, T), vP.y)) : u', 'atlas ? vG : u');
-  swap('vec3 N = normalize(Ng - (T', `if (vL > 0.5) { vec2 s = vG / 0.215; float aa = length(fwidth(s)), w = 0.020, d = star(s), l = abs(d), r = abs(d + 0.085); float k = max(line(l, w, aa), 0.55 * line(r, 0.008, aa)); alb *= 1.0 - 0.13 * k; alb *= 1.0 - 0.035 * step(d, 0.0);
+  swap('vec3 N = normalize(Ng - (T', `if (vL > 1.5) emit += vec3(1.0, 0.47, 0.15) * uLamp; else if (vL > 0.5) { vec2 s = vG / 0.215; float aa = length(fwidth(s)), w = 0.020, d = star(s), l = abs(d), r = abs(d + 0.085); float k = max(line(l, w, aa), 0.55 * line(r, 0.008, aa)); alb *= 1.0 - 0.13 * k; alb *= 1.0 - 0.035 * step(d, 0.0);
       ${lite ? '' : 'vec2 e = vec2(0.004, 0.0); float h0 = smoothstep(w * 1.7, w * 0.5, l); bump += vec2(smoothstep(w * 1.7, w * 0.5, abs(star(s + e))) - h0, smoothstep(w * 1.7, w * 0.5, abs(star(s + e.yx))) - h0) * 0.85 / (1.0 + 60.0 * aa);'} }
     vec3 N = normalize(Ng - (T`);
   swap('shadowAt(vP, Ng) : 0.0;', 'shadowAt(vP, Ng) * flockAt(vP + Ng * 0.03, Ng) : 0.0;');
@@ -85,7 +86,7 @@ export async function makeCarousel({ scene, owned, lite, hideInMirror }, { flock
   let gone = false; owned.push({ dispose() { gone = true; } });
 
   const frames = photos.map((entry, i) => {
-    const u = { ...flock.uniforms, uShow: { value: 0 }, uNear: { value: 0 }, uHas: { value: 0 }, tPhoto: { value: blank } }, mat = frameMaterial(u, surf, lite), f = { i, entry, u, node: new THREE.Group(), cast: null, slab: null, w: 0, h: 0, show: 0, near: 0, k: 0, screen: { on: false, x: 0, y: 0, z: 0, ax: 1, az: 0, hw: 1, hh: 1 } }; flock.screens.push(f.screen);
+    const u = { ...flock.uniforms, uShow: { value: 0 }, uNear: { value: 0 }, uLamp: { value: 0 }, uHas: { value: 0 }, tPhoto: { value: blank } }, mat = frameMaterial(u, surf, lite), f = { i, entry, u, node: new THREE.Group(), cast: null, slab: null, w: 0, h: 0, show: 0, near: 0, k: 0, screen: { on: false, x: 0, y: 0, z: 0, ax: 1, az: 0, hw: 1, hh: 1 } }; flock.screens.push(f.screen);
     const hit = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ visible: false })); hit.userData.i = i; f.hit = hit; f.node.add(hit); group.add(f.node); owned.push(mat, hit.geometry, hit.material); f.node.visible = false;
     const build = (aspect, photo) => {                          // fit the largest box without stretching
       let w = BOX[0], h = w / aspect; if (h > BOX[1]) { h = BOX[1]; w = h * aspect; } if (f.slab) { f.node.remove(f.slab); f.slab.geometry.dispose(); casts.remove(f.cast); }
@@ -99,6 +100,7 @@ export async function makeCarousel({ scene, owned, lite, hideInMirror }, { flock
   });
 
   // ── State ──
+  const marker = makeMarker({ scene, owned, lite, hideInMirror }, { flock, uniforms: flock.uniforms, at: flock.at, material: (u) => frameMaterial(u, surf, lite) });
   let act = null, t = 0, cx = 0, cz = 0, ang = 0, angTo = 0, leaving = false, focus = -1, aimed = -1, warm = 2, guideShut = false;
   const cam = { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 65, aspect: 1.6 }, v = new THREE.Vector3(), pos = new THREE.Vector3(), look = new THREE.Vector3(), quat = new THREE.Quaternion(), slot = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), ray = new THREE.Raycaster(), eye = new THREE.PerspectiveCamera();
   const slotAt = (i) => ang - i * TAU / N, open = () => act && !leaving && t > IN_AT + IN_DUR * 0.8;
@@ -167,6 +169,7 @@ export async function makeCarousel({ scene, owned, lite, hideInMirror }, { flock
   return {
     spot: { x: flock.at.x, z: flock.at.z, r, label, open: begin, frames, flock, state: () => ({ t, focus, aimed, leaving, ang, cx, cz }) },
     update(dt, camera) {
+      marker.update(dt, !!act, camera);
       if (warm > 0) { warm--; for (const f of frames) { f.node.visible = f.cast.visible = true; f.u.uShow.value = 0; f.node.position.set(flock.at.x, -3, flock.at.z); f.node.updateMatrixWorld(); } if (!warm) for (const f of frames) f.node.visible = f.cast.visible = false; return; }        // first frames, behind the veil: compile and upload everything
       if (act) place(dt, camera);
     },
