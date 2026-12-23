@@ -259,13 +259,14 @@ with the mosque; the pickable records, disc, turntable and fan are live. `tools/
 |---|---|
 | `record-shop.js` | the game: one act (riffle → hand → deck), the queue of timed moves, the deck's physics |
 | `technics-1200.js` | the turntable, disc and sleeves, one shared self-lit material |
-| `records.js` | the fourteen records that play, and the real covers. Names are invented. Sleeves are textured card in one to three flat tones with **no artwork** (the user's choice); titles appear only on spines, the slip on the back and the disc's label |
+| `records.js` | the fourteen records on the shelf, and the list of real covers. Names are invented. Sleeves are textured card in one to three flat tones with **no artwork** (the user's choice); titles appear only on spines, the slip on the back and the disc's label |
 | `record-music.js`, `-worker.js`, `-groove.js`, `-sound.js` | scores and synthesis, rendered in a worker; the worklet that reads the groove at the disc's speed; volume by distance |
 
-- **Real covers** (supplied by the user) are squared up in `tools/mosques/covers`. They hang on the walls, and six can be handled in the cubby but never played,
-  since the music is not theirs. Any that carry scripture or sacred names stay up on the walls, out of piles, crates and the floor.
+- **Real covers** (supplied by the user) are squared up in `tools/mosques/covers`. They only hang on display: the shelf holds just the
+  invented records (the user's choice). Any that carry scripture or sacred names stay up on the walls, out of piles, crates and the floor.
 - `node records.mjs [id]` draws the sleeves, spines and labels (needs network for fonts); `node music.mjs outDir [id]` renders the music to WAV and measures it.
-- `SITE=sultan-mosque node play.mjs outDir` plays the game end to end, sound level included (`MOBILE=1` for a phone). Run it after any change here.
+- `SITE=sultan-mosque node play.mjs outDir` plays the game end to end, and checks the sound level, or that there is none (`MOBILE=1` for a phone). Run it after any change here.
+- **The music is switched off** (`MUSIC` in `record-sound.js`, the user's choice for now): records play in every way except out loud.
 - The sound follows the disc, never the other way round: stop, pitch, scratching and the run-out all come from the disc's angular speed.
 - The game reads raw pointer and key events, not `input.use`: the core turns every touch into a synthetic `E`.
 

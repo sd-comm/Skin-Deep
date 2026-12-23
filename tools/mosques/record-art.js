@@ -45,13 +45,12 @@ const TONES = { telephone: ['foot', '#1d4f8f', '#e2b04a'], baraat: ['stripes', '
   fivefoot: ['sideband', '#14191e', '#4f9cbf', '#e6dfcd'], ferry: ['band', '#17324a', '#dfa945'], drain: ['thirds', '#1f5b2d', '#e6bf2c', '#b5322a'], rickshaw: ['slant', '#c9356e', '#f0b7a4'], dhow: ['horizon', '#a8763a', '#1f5560', '#ecd9ac'], ceiling: ['stripes', '#e9e4d6', '#d0452b', '#2b2a28'], boatman: ['corner', '#7a2a1c', '#d79a4e', '#ead6a8'] };
 const sleeve = (x, S, r, seed) => { const [b, ...t] = TONES[r.id]; card(x, S, t, b, kindOf(r), seed); };
 export const REAL = {}; const photo = (x, S, id) => { x.imageSmoothingQuality = 'high'; x.drawImage(REAL[id], 0, 0, S, S); };
-export const front = (x, S, r) => r.real ? photo(x, S, r.id) : sleeve(x, S, r, seedOf(r)), hung = photo;
+export const front = (x, S, r) => sleeve(x, S, r, seedOf(r)), hung = photo;
 // The back: the same card with a typed slip pasted on, a little crooked
 export function back(x, S, r) {
   card(x, S, [r.spine[0]], 'plain', kindOf(r), seedOf(r) + 1); x.save(); x.scale(S / 1000, S / 1000); const k = kit(x), ink = '#2a2622', T = 'Special Elite'; x.translate(500, 480); x.rotate((r.title.length % 5 - 2) * .004); x.translate(-300, -270);
   x.shadowColor = 'rgba(0,0,0,.35)'; x.shadowBlur = 10; x.shadowOffsetY = 3; k.fill('#e6dcc3', 0, 0, 600, 540); x.shadowColor = 'transparent'; const q = rng(seedOf(r)); for (let i = 0; i < 1400; i++) k.fill(`rgba(120,95,60,${q() * .10})`, q() * 596, q() * 538, 1 + q() * 3, 1);
   k.text(r.title, 40, 76, 44, T, ink, { w: 520 }); k.text(r.artist, 40, 116, 26, T, ink, { w: 520 }); k.text([r.style, r.year].filter(Boolean).join(', '), 40, 150, 22, T, '#6a6052'); k.text(r.cat, 560, 150, 22, T, '#6a6052', { al: 'right' }); k.fill('rgba(42,38,34,.5)', 40, 170, 520, 1.6);
-  if (r.real) { k.para('Shop copy. For looking at, not for playing. Please hold it by the edges and put it back where it was.', 40, 236, 26, 38, 520, T, ink); x.restore(); return; }
   r.tracks.forEach((t, i) => { const y = 214 + i * 38 + (i > 1 ? 22 : 0); k.text(`${i < 2 ? 'A' : 'B'}${i % 2 + 1}`, 40, y, 24, T, '#6a6052'); k.text(t, 92, y, 26, T, ink, { w: 460 }); }); k.para(r.line, 40, 424, 23, 32, 520, T, ink); x.restore();
 }
 // The disc's label: one flat paper colour, printed in one ink
