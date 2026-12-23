@@ -3,6 +3,7 @@
 // doors and that a "world" can take over the frame loop; everything heavy loads when a visitor walks up.
 // To add a mosque: write a site file like jama-masjid.js, add an entry to MOSQUES, and give hall.js its bay.
 import { core } from '../core.js';
+import { walking, prompt, WALK } from '../guide.js';
 import { U } from '../world/shading.js';
 import { buildOrb } from '../world/pieces.js';
 import { DOORS } from '../world/hall.js';
@@ -14,7 +15,8 @@ const MOSQUES = [{ id: 'jama-masjid', door: DOORS[0], title: 'Jama Masjid', plac
 const $ = (id) => document.getElementById(id);
 const elVeil = $('world-veil'), elTitle = $('world-title'), elPlace = $('world-place'), elBar = $('world-bar-fill'), elBack = $('world-back'), elHint = $('world-hint'), elPrompt = $('world-prompt');
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
-let busy = false, leave = null;
+let busy = false, leave = null, visitNow = null;
+const backTo = (place) => { elBack.lastElementChild.textContent = `Back to ${place || 'the main hall'}`; };
 
 // ── The doorway ── a view that sits a few metres beyond the opening, so it slides as you pass
 function buildDoor(q) {
@@ -51,10 +53,10 @@ async function enter(q) {
   try {
     const [{ buildMosque }, { site }] = await Promise.all([import('./mosque.js'), q.site()]);
     m = await buildMosque(renderer, site, { lite: isMobile, onProgress: bar });
-    const visit = makeVisit(m, site); visit.frame(0, 0); m.live = true; bar(1);
+    const visit = visitNow = makeVisit(m, site, q.title); backTo(null); visit.frame(0, 0); m.live = true; bar(1);
     core.setWorld(visit); leave = async () => {
       if (busy) return; busy = true; elVeil.classList.add('visible'); await wait(620);
-      visit.end(); core.setWorld(null, { x: q.door.x, z: q.door.z - 5.5, yaw: Math.PI }); m.dispose(); document.body.classList.remove('in-world'); await wait(180); elVeil.classList.remove('visible'); leave = null; busy = false;
+      visit.end(); visitNow = null; core.setWorld(null, { x: q.door.x, z: q.door.z - 5.5, yaw: Math.PI }); m.dispose(); document.body.classList.remove('in-world'); await wait(180); elVeil.classList.remove('visible'); leave = null; busy = false;
     };
     await wait(420); elVeil.classList.remove('visible'); busy = false; visit.greet();
   } catch (e) {
@@ -87,14 +89,14 @@ function makeOrb(m) {
     },
     dispose() { orb.geometry.dispose(); orb.material.dispose(); g.dispose(); mat.dispose(); m.S.uOrb.value.set(0, -99, 0, 0); } };
 }
-function makeVisit(m, site) {
+function makeVisit(m, site, title) {
   const p = { x: site.spawn.x, z: site.spawn.z, l: 0 }, cam = m.camera, el = renderer.domElement, ac = new AbortController(), on = { signal: ac.signal, passive: true }, body = makeOrb(m); cam.rotation.order = 'YXZ';
   let yaw = site.spawn.yaw, pitch = site.spawn.pitch, tyaw = yaw, tpitch = pitch, vx = 0, vz = 0, y = m.floorAt(p.x, p.z, 0), drag = null, W = 0, H = 0, moved = false, escWas = true, reach = 1, dip = 1, lx = p.x, lz = p.z, ly = y;
-  const spots = m.spots, input = { use: false, tap: null, point: { x: 0, y: 0 } }, aim = new THREE.Object3D(), mtx = new THREE.Matrix4(), UP = new THREE.Vector3(0, 1, 0); let act = null, near = null, useWas = true, rest = 0, viewK = 0, viewFov = 65, down = null, baseFov = 65;
+  const spots = m.spots, input = { use: false, tap: null, point: { x: 0, y: 0 } }, aim = new THREE.Object3D(), mtx = new THREE.Matrix4(), UP = new THREE.Vector3(0, 1, 0); let act = null, homing = 0, near = null, useWas = true, rest = 0, viewK = 0, viewFov = 65, down = null, baseFov = 65;
   const clip = (e, o) => { o.x = e.clientX / window.innerWidth * 2 - 1; o.y = 1 - e.clientY / window.innerHeight * 2; return o; };
-  const offer = (s) => { if (s === near) return; near = s; if (s) elPrompt.innerHTML = (isMobile ? '' : '<kbd>Space</kbd> &nbsp;') + s.label; elPrompt.classList.toggle('visible', !!s); };
+  const offer = (s) => { if (s === near) return; near = s; if (s) elPrompt.innerHTML = prompt(s.label, isMobile ? '' : 'or click'); elPrompt.classList.toggle('visible', !!s); };
   const LOW = -0.75, HIGH = 1.25, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const look = (dx, dy, k) => { tyaw -= dx * k; tpitch = clamp(tpitch - dy * k, LOW, HIGH); hush(); };
+  const look = (dx, dy, k) => { tyaw -= dx * k; tpitch = clamp(tpitch - dy * k, LOW, HIGH); moved = true; };
   el.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, id: e.pointerId, t: performance.now() }; clip(e, input.point); }, on);
   window.addEventListener('pointermove', (e) => { clip(e, input.point); }, on);
   window.addEventListener('pointerup', (e) => { if (down && e.pointerId === down.id && (e.clientX - down.x) ** 2 + (e.clientY - down.y) ** 2 < 64 && performance.now() - down.t < 400) input.tap = clip(e, {}); down = null; }, on);
@@ -103,17 +105,17 @@ function makeVisit(m, site) {
   window.addEventListener('pointermove', (e) => { if (!drag || e.pointerId !== drag.id) return; if (!act?.holds) look(e.clientX - drag.x, e.clientY - drag.y, isMobile ? 0.0042 : 0.0030); drag.x = e.clientX; drag.y = e.clientY; }, on);
   for (const n of ['pointerup', 'pointercancel']) window.addEventListener(n, (e) => { if (drag && e.pointerId === drag.id) drag = null; }, on);
   const touch = el.style.touchAction; el.style.touchAction = 'none'; el.style.cursor = 'grab';
-  let hintT = 0; const hush = () => { if (moved) return; moved = true; clearTimeout(hintT); hintT = setTimeout(() => elHint.classList.remove('visible'), 5000); };
+  const guide = walking(elHint, isMobile ? WALK : [['W A S D', 'Walk'], ['← ↑ ↓ →', 'Look around'], ['Shift', 'Go faster'], ['Esc', 'Main hall']]);
   return {
-    greet() { elHint.innerHTML = isMobile ? 'joystick to move &nbsp;·&nbsp; drag to look around' : '<kbd>W A S D</kbd> move &nbsp;·&nbsp; drag or <kbd>&larr; &uarr; &rarr; &darr;</kbd> look &nbsp;·&nbsp; <kbd>Shift</kbd> hurry &nbsp;·&nbsp; <kbd>Esc</kbd> return'; elHint.classList.add('visible'); },
-    end() { act?.end?.(); act = null; offer(null); ac.abort(); body.dispose(); clearTimeout(hintT); elHint.classList.remove('visible'); el.style.touchAction = touch; el.style.cursor = ''; },
+    greet() { elHint.classList.add('visible'); },
+    end() { act?.end?.(); act = null; offer(null); ac.abort(); body.dispose(); elHint.classList.remove('visible'); el.style.touchAction = touch; el.style.cursor = ''; },
     frame(dt, t) {
       const w = window.innerWidth, h = window.innerHeight; if (w !== W || h !== H) { W = w; H = h; cam.aspect = w / h; cam.fov = baseFov = w < h ? 74 : 65; cam.updateProjectionMatrix(); }
-      const held = !!act?.holds;
+      const held = !!act?.holds; elHint.classList.toggle('aside', !!act); guide(dt, !act && (moved || keys.ArrowLeft || keys.ArrowRight || keys.ArrowUp || keys.ArrowDown || vx * vx + vz * vz > 0.5)); moved = false;
       if (!held) { if (keys.ArrowLeft) tyaw += 2.2 * dt; if (keys.ArrowRight) tyaw -= 2.2 * dt; if (keys.ArrowUp) tpitch = Math.min(HIGH, tpitch + 1.2 * dt); if (keys.ArrowDown) tpitch = Math.max(LOW, tpitch - 1.2 * dt); }
       const e = 1 - Math.exp(-dt * 12); yaw += (tyaw - yaw) * e; pitch += (tpitch - pitch) * e;
       let f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0); const j = core.joystick; if (j.active) { f -= j.dy / 60; s += j.dx / 60; } if (held) f = s = 0;
-      const l = Math.hypot(f, s), sp = (keys.ShiftLeft || keys.ShiftRight ? 9.0 : 5.5) / Math.max(1, l), sn = Math.sin(yaw), cs = Math.cos(yaw), a = 1 - Math.exp(-dt * 9); if (l > 0.1) hush();
+      const l = Math.hypot(f, s), sp = (keys.ShiftLeft || keys.ShiftRight ? 9.0 : 5.5) / Math.max(1, l), sn = Math.sin(yaw), cs = Math.cos(yaw), a = 1 - Math.exp(-dt * 9);
       vx += ((sn * f - cs * s) * sp - vx) * a; vz += ((cs * f + sn * s) * sp - vz) * a;
       const ox = p.x, oz = p.z; if (vx * vx + vz * vz > 1e-4) m.walk(p, vx * dt, vz * dt); if (dt > 0) { const ax = (p.x - ox) / dt, az = (p.z - oz) / dt; if (Math.abs(ax) < Math.abs(vx) * 0.5) vx *= 0.6; if (Math.abs(az) < Math.abs(vz) * 0.5) vz *= 0.6; }
       y += (m.floorAt(p.x, p.z, p.l) - y) * (1 - Math.exp(-dt * 9)); body.tick(dt, t, p.x, y, p.z, Math.hypot(vx, vz));
@@ -128,8 +130,8 @@ function makeVisit(m, site) {
       cam.position.set(p.x + (cx - p.x) * reach, head + (cy - head) * reach, p.z + (cz - p.z) * reach); cam.rotation.set(pitch - TILT, yaw + Math.PI, 0); body.orb.visible = reach * back > 0.55;
       // Spots: offer the nearest, run the open one, and let it borrow the camera
       const esc = !!keys.Escape, use = !!(keys.Space || keys.KeyE), hitEsc = esc && !escWas; escWas = esc; if (use && !useWas) input.use = true; useWas = use; rest -= dt;
-      if (act) { if (hitEsc) act.close(); if (act.frame(dt, t, input) === false) { act = null; rest = 0.6; } }
-      else if (spots.length) { let best = null, bd = 1e9; if (rest <= 0) for (const s of spots) { const dx = p.x - s.x, dz = p.z - s.z, d = dx * dx + dz * dz; if ((s.l || 0) === p.l && d < s.r * s.r && d < bd) { bd = d; best = s; } } offer(best); if (best && input.use && !busy) { offer(null); act = best.open(this); } }
+      if (act) { if (homing) homing -= dt; if (hitEsc || (homing && homing <= 0)) { act.close(); if (homing) homing = 0.25; } if (act.frame(dt, t, input) === false) { act = null; rest = homing ? 1.2 : 0.6; homing = 0; backTo(null); } }
+      else if (spots.length) { let best = null, bd = 1e9; if (rest <= 0) for (const s of spots) { const dx = p.x - s.x, dz = p.z - s.z, d = dx * dx + dz * dz; if ((s.l || 0) === p.l && d < s.r * s.r && d < bd) { bd = d; best = s; } } offer(best); if (best && input.use && !busy) { offer(null); act = best.open(this); backTo(title); } }
       input.use = false; input.tap = null;
       const v = act?.view; if (v) { mtx.lookAt(v.pos, v.look, UP); aim.quaternion.setFromRotationMatrix(mtx); aim.position.copy(v.pos); viewFov = v.fov || baseFov; }
       viewK = clamp(viewK + (v ? dt : -dt) / VIEW_T, 0, 1); if (viewK > 0) { const k = viewK * viewK * (3 - 2 * viewK); cam.position.lerp(aim.position, k); cam.quaternion.slerp(aim.quaternion, k); body.orb.visible = body.orb.visible && k < 0.5; }
@@ -137,15 +139,16 @@ function makeVisit(m, site) {
       m.update(dt, t); m.render();
       if (leave && !busy && ((hitEsc && !act && rest <= 0) || (!held && site.exit(p.x, p.z, p.l)))) leave();
     },
+    back() { if (act) homing = homing || 1e-6; else if (rest <= 0) leave?.(); },   // the corner button: out of whatever is open, else to the hall. `rest` keeps a double press from doing both
     get act() { return act; }, get orb() { return body.orb; },
     p, get yaw() { return yaw; }, m, look: (a, b) => { tyaw = yaw = a; tpitch = pitch = b; }, go(x, z, l = 0) { p.x = lx = x; p.z = lz = z; p.l = l; y = ly = m.floorAt(x, z, l); }, get reach() { return reach; },
   };
 }
-elBack.addEventListener('click', () => leave?.());
+elBack.addEventListener('click', () => { elBack.blur(); visitNow?.back(); });
 
 for (const q of MOSQUES) {
   buildDoor(q); let warm = false;
-  core.registerDoor({ x: q.door.x, z: q.door.z, half: q.door.half - 0.45, label: `enter ${q.title}`, enter: () => enter(q),
+  core.registerDoor({ x: q.door.x, z: q.door.z, half: q.door.half - 0.45, label: `Enter ${q.title}`, enter: () => enter(q),
     approach() { if (warm) return; warm = true; Promise.all([import('./mosque.js'), q.site()]).then(([m, s]) => m.fetchModel(s.site.model)).catch(() => { warm = false; }); } });
   if (new URLSearchParams(location.search).get('goto') === q.id) setTimeout(() => enter(q), 0);   // direct link
 }

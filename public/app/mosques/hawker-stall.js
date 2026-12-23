@@ -55,7 +55,7 @@ export function furnishStall({ THREE, scene, owned, lite }) {
   owned.push({ dispose() { LIT.uShade.value = null; game.dispose(); } });
   const guide = makeStallGuide({ scene, owned, lite }), [sx, , sz] = toWorld(-1.12, 0, -4.7);
   return {
-    spots: [{ x: sx, z: sz, r: 1.45, label: 'cook something', open: (v) => { act = game.open(v, () => { act = null; dirty = 3; }); return act; }, parts: { game, kit, guide, redraw: () => { dirty = 3; } } }],
+    spots: [{ x: sx, z: sz, r: 1.45, label: 'Cook something', open: (v) => { act = game.open(v, () => { act = null; dirty = 3; }); return act; }, parts: { game, kit, guide, redraw: () => { dirty = 3; } } }],
     update(dt, t, cam) {
       const [x, z] = toStall(cam.position.x, cam.position.z), near = Math.hypot(x, z + 5) < 17 && z < 9; G.visible = near || warm > 0; if (warm > 0) { warm--; game.warm(warm > 0); dirty = 3; }   // the first frames are drawn behind the veil, so its shaders are ready before anyone arrives
       guide.update(dt, cam, !!act); if (!near) return; game.idle(dt, t); beat -= dt; if (act && beat <= 0) { dirty = Math.max(dirty, 1); beat = lite ? .05 : 0; }

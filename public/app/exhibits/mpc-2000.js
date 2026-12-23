@@ -16,6 +16,7 @@
 // Self-contained — it talks to the rest of the app only through the imported `core`
 // surface and registers itself via core.registerExhibit().
 import { core } from '../core.js';
+import { bar } from '../guide.js';
 
 const {
   THREE, scene, camera, renderer, isMobile, floaters, MAX_ANISO,
@@ -177,22 +178,9 @@ const _elMpcYtFrame  = document.getElementById('mpc-yt-frame');    // gets .load
 const _elMpcYtIframe = document.getElementById('mpc-yt-iframe');
 const _elMpcYtPoster = document.getElementById('mpc-yt-poster');   // thumbnail shown while the player loads
 const _elMpcYtClose  = document.getElementById('mpc-yt-close');
-const _elMpcYtReload = document.getElementById('mpc-yt-reload');   // ↻ re-kicks the current clip
 let _mpcLoadTimer = null;   // safety fallback: reveal the player even if iframe.onload never fires
 let _mpcEmbedIdx = -1;      // pad idx of the clip currently up (so ↻ knows what to reload)
 
-// Control hints reuse the shared focus-escape-hint banner (only one exhibit is open at a
-// time, so owning its contents here is safe). The MPC drives it with its own copy.
-const _elMpcHint = document.getElementById('focus-escape-hint');
-let _mpcHintTimer = null;
-
-// Dismissable pad-grid guidance card — richer "what is this / how to use it" copy that
-// appears the first time the grid focuses and stays until the visitor closes it. Once
-// dismissed (this session) the terse focus pill takes over instead.
-const _elMpcGuide      = document.getElementById('mpc-pad-guide');
-const _elMpcGuideBody  = document.getElementById('mpc-pad-guide-body');
-const _elMpcGuideClose = document.getElementById('mpc-pad-guide-close');
-let _mpcGuideDismissed = false;
 
 // Mobile tap → pad raycast (desktop uses the arrow-key cursor instead).
 const _padRay = new THREE.Raycaster();
@@ -759,95 +747,15 @@ function _tickMpcFocus(dt) {
 }
 
 // ── CONTROL HINTS ────────────────────────────────────────────────────────────
-// Mirrors core's focus-escape-hint behaviour (show → auto-dim) but with MPC-specific
-// copy so the visitor always knows what to press at each stage.
-const _MPC_HINT_SEP = `<span class="feh-label feh-sep">&middot;</span>`;
-// Wrap a hint chunk so mobile can stack whole segments as centred rows (desktop keeps them inline,
-// dot-separated — .feh-seg is display:contents there). Mirrors the CRT hint structure.
-const _mpcSeg = inner => `<span class="feh-seg">${inner}</span>`;
-
-function _setMpcHint(html, dimAfter) {
-  if (!_elMpcHint) return;
-  _elMpcHint.innerHTML = html;
-  _elMpcHint.classList.remove('dim');
-  _elMpcHint.classList.add('visible');
-  clearTimeout(_mpcHintTimer);
-  if (dimAfter) _mpcHintTimer = setTimeout(() => _elMpcHint.classList.add('dim'), dimAfter);
-}
-
-function _hideMpcHint() {
-  clearTimeout(_mpcHintTimer);
-  if (_elMpcHint) _elMpcHint.classList.remove('visible', 'dim');
-  _hideMpcPadGuide();   // the guide card is part of the same focus guidance — tear it down together
-}
-
-// Dismissable guidance card: fuller explanation of the pad grid, shown the first time it
-// focuses. Returns true if it actually displayed (so the focus pill can stand down).
-function _showMpcPadGuide() {
-  if (!_elMpcGuide || _mpcGuideDismissed) return false;
-  if (_elMpcGuideBody) {
-    _elMpcGuideBody.innerHTML = isMobile
-      ? `Each of these 16 pads triggers a clip. <b>Tap a pad</b> to play it, and <b>tap outside</b> the grid to step back.`
-      : `Each of these 16 pads triggers a clip. Use the ` +
-        `<span class="feh-key">&larr;</span><span class="feh-key">&rarr;</span>` +
-        `<span class="feh-key">&uarr;</span><span class="feh-key">&darr;</span> arrow keys to move between pads, ` +
-        `press <span class="feh-key">spc</span> to play the selected one, and ` +
-        `<span class="feh-key">esc</span> to step back.`;
-  }
-  _elMpcGuide.classList.add('visible');
-  return true;
-}
-
-function _hideMpcPadGuide() {
-  if (_elMpcGuide) _elMpcGuide.classList.remove('visible');
-}
-
-// Closing the card dismisses it for the session; the button pill at the bottom stays put,
-// so the controls remain reachable at a glance.
-if (_elMpcGuideClose) _elMpcGuideClose.addEventListener('click', () => {
-  _mpcGuideDismissed = true;
-  _hideMpcPadGuide();
-});
-
+// The shared bar along the bottom (app/guide.js), so the visitor always knows what to press at each stage.
+const _hideMpcHint = () => bar.hide();
+const _mpcOut = (label) => [isMobile ? '@back' : 'Esc', label, { go: 'Esc' }];
 // Unit open, not yet focused — how to bring the pad grid forward.
-function _showMpcOpenHint() {
-  _setMpcHint(isMobile
-    ? `<span class="feh-label">tap to focus the pads</span>`
-    : `<span class="feh-key">spc</span><span class="feh-label">focus pads</span>`,
-    8500);
-}
-
-// Pad grid focused — guide the visitor: each pad holds a clip, here's how to move
-// across the grid, trigger one for its media, and step back. The fuller dismissable card
-// shows ALONGSIDE this terse button pill (until the visitor closes the card).
-function _showMpcFocusHint() {
-  _showMpcPadGuide();
-  if (isMobile) {
-    _setMpcHint(
-      _mpcSeg(`<span class="feh-label">tap a pad to play its clip</span>`) + _MPC_HINT_SEP +
-      _mpcSeg(`<span class="feh-label">tap outside to return</span>`),
-      9000);
-  } else {
-    _setMpcHint(
-      _mpcSeg(
-        `<span style="display:inline-flex;gap:4px"><span class="feh-key">&larr;</span><span class="feh-key">&rarr;</span>` +
-        `<span class="feh-key">&uarr;</span><span class="feh-key">&darr;</span></span><span class="feh-label">move between pads</span>`) +
-      `${_MPC_HINT_SEP}` + _mpcSeg(`<span class="feh-key">spc</span><span class="feh-label">play its clip</span>`) +
-      `${_MPC_HINT_SEP}` + _mpcSeg(`<span class="feh-key">esc</span><span class="feh-label">back</span>`),
-      9000);
-  }
-}
-
-// Clip overlay up — how to dismiss it, plus the ↻ reload (top-left): YouTube occasionally throws a
-// transient "try again later" error on a clip, and a tap on ↻ re-kicks it. Named here so the glyph
-// isn't a mystery — this hint shows exactly when the visitor might hit that error.
-function _showMpcEmbedHint() {
-  const reload = _MPC_HINT_SEP + _mpcSeg(`<span class="feh-label">&#8635;&#xFE0E; reload if it won&rsquo;t play</span>`);
-  _setMpcHint((isMobile
-    ? _mpcSeg(`<span class="feh-label">tap outside to close</span>`)
-    : _mpcSeg(`<span class="feh-key">esc</span><span class="feh-label">close video</span>`)) + reload,
-    4200);
-}
+const _showMpcOpenHint = () => bar.show([[isMobile ? '@tap' : 'Space', isMobile ? 'Tap to use the pads' : 'Use the pads', { main: 1, go: 'Space' }], _mpcOut('Close')]);
+// Pad grid focused
+const _showMpcFocusHint = () => bar.show(isMobile ? [['@tap', 'Tap any pad'], _mpcOut('Back')] : [['← ↑ ↓ →', 'Choose a pad'], ['Space', 'Play it', { main: 1 }], _mpcOut('Back')], 'Every pad plays a different clip.');
+// Clip up. YouTube occasionally throws a transient "try again later" error, hence the reload.
+const _showMpcEmbedHint = () => bar.show([_mpcOut('Close the clip'), ['@reload', 'Not playing? Reload', { go: _reloadMpcEmbed }]]);
 
 // ── PAD SELECTION + TRIGGER ──────────────────────────────────────────────────
 // Lay the selection cursor over the currently-selected pad.
@@ -901,7 +809,6 @@ function _showMpcEmbed(idx) {
   }
 
   _elMpcYt.classList.add('visible');
-  _hideMpcPadGuide();   // the clip takes over — the grid guidance isn't relevant while it plays
   mpcEmbedOn = true;
   _mpcEmbedIdx = idx;
   _showMpcEmbedHint();
@@ -942,7 +849,7 @@ function _triggerMpcPad(idx) {
   _showMpcEmbed(idx);
 }
 
-// Mobile: tap a pad to trigger it; tap blank space (or while the clip is up) to step back.
+// Mobile: tap a pad to trigger it; a tap beside the clip closes it, a tap that misses the pads does nothing.
 if (isMobile && renderer && renderer.domElement) {
   const _padTapStarts = {};
   renderer.domElement.addEventListener('touchstart', e => {
@@ -959,8 +866,7 @@ if (isMobile && renderer && renderer.domElement) {
       _padNdc.set((t.clientX / window.innerWidth) * 2 - 1, -(t.clientY / window.innerHeight) * 2 + 1);
       _padRay.setFromCamera(_padNdc, camera);
       const hit = _padRay.intersectObjects(MPC.pads, false)[0];
-      if (hit) _triggerMpcPad(MPC.pads.indexOf(hit.object));               // pad → play
-      else _startMpcUnfocus();                                            // blank → step out
+      if (hit) _triggerMpcPad(MPC.pads.indexOf(hit.object));
     }
   });
   renderer.domElement.addEventListener('touchcancel', e => {
@@ -973,12 +879,6 @@ if (_elMpcYtClose) {
   _elMpcYtClose.addEventListener('click', _close);
   _elMpcYtClose.addEventListener('touchstart', _close, { passive: false });
 }
-if (_elMpcYtReload) {
-  const _reload = e => { e.preventDefault(); e.stopPropagation(); _reloadMpcEmbed(); };
-  _elMpcYtReload.addEventListener('click', _reload);
-  _elMpcYtReload.addEventListener('touchstart', _reload, { passive: false });
-}
-
 // Keyboard Escape can't reach us while the clip iframe holds focus: it's cross-origin, so
 // its keydowns fire in YouTube's/SoundCloud's document, not ours, and core never sees the
 // Escape. When the iframe grabs focus (the player blurs the top window), pull focus back to

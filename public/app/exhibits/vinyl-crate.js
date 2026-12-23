@@ -6,6 +6,7 @@
 // only through the imported `core` surface (+ its own private DOM refs) and
 // registers itself via core.registerExhibit().
 import { core } from '../core.js';
+import { bar } from '../guide.js';
 
 const {
   THREE, scene, camera, renderer, isMobile, MAX_ANISO, floaters,
@@ -17,7 +18,7 @@ const {
   setCD, getCD, hidePrompt, renderFocusPrompt,
   computeFocusTarget: _computeExhibitFocusTarget, syncCamera: _syncCamera,
   showFocusEscapeHint: _showFocusEscapeHint, hideFocusEscapeHint: _hideFocusEscapeHint,
-  elAimReticle: _elAimReticle, elPrompt: _elPrompt, elIprLabel: _elIprLabel, elIprIcon: _elIprIcon,
+  elAimReticle: _elAimReticle, elPrompt: _elPrompt,
   elMmWrap: _elMmWrap, elUi: _elUi, jZone: _jZone,
 } = core;
 
@@ -65,15 +66,7 @@ const _crateDiscScale = new THREE.Vector3();
 // ── crate-owned HUD elements ──
 const _elCratePrev = document.getElementById('crate-prev-btn');
 const _elCrateNext = document.getElementById('crate-next-btn');
-const _elCrateBrowseHint = document.getElementById('crate-browse-hint');
-let _crateBrowseHintTimer = null;
 let _crateNavPulseTimer = null;
-// Dismissable guidance card — fuller "what is this / how to use it" copy shown ALONGSIDE the
-// browse button pill, until the visitor closes it (one-time per session).
-const _elCrateGuide      = document.getElementById('crate-guide');
-const _elCrateGuideBody  = document.getElementById('crate-guide-body');
-const _elCrateGuideClose = document.getElementById('crate-guide-close');
-let _crateGuideDismissed = false;
 const _elCrateSc = document.getElementById('crate-sc-embed');
 const _elCrateScIframe = document.getElementById('crate-sc-iframe');
 const _elCrateScCredit = document.getElementById('crate-sc-credit');
@@ -951,63 +944,12 @@ function _showCrateNav(pulse) {
   }
 }
 
-function _hideCrateBrowseHint() {
-  clearTimeout(_crateBrowseHintTimer);
-  _elCrateBrowseHint?.classList.remove('visible', 'dim');
-  _hideCrateGuide();   // the guide card is part of the same guidance — tear it down together
-}
-
-// Dismissable guidance card explaining the crate: flip through the records, then play one.
-function _showCrateGuide() {
-  if (!_elCrateGuide || _crateGuideDismissed) return;
-  const multi = VINYL.records.length > 1;
-  if (_elCrateGuideBody) {
-    if (isMobile) {
-      _elCrateGuideBody.innerHTML = multi
-        ? `A crate of records. <b>Tap the arrows</b> to flip through it, then <b>tap a record</b> to hear it. Tap away to close.`
-        : `A crate of records. <b>Tap the record</b> to hear it, or tap away to close.`;
-    } else {
-      _elCrateGuideBody.innerHTML = (multi
-        ? `A crate of records. Use the <span class="feh-key">&uarr;</span><span class="feh-key">&darr;</span> arrow keys to flip through it, then `
-        : `A crate of records. `) +
-        `<b>click a record</b> (or press <span class="feh-key">spc</span>) to hear it, and <span class="feh-key">esc</span> to close.`;
-    }
-  }
-  _elCrateGuide.classList.add('visible');
-}
-
-function _hideCrateGuide() {
-  if (_elCrateGuide) _elCrateGuide.classList.remove('visible');
-}
-
-// Closing the card dismisses it for the session; the button pill stays put.
-if (_elCrateGuideClose) _elCrateGuideClose.addEventListener('click', () => {
-  _crateGuideDismissed = true;
-  _hideCrateGuide();
-});
-
+const _hideCrateBrowseHint = () => bar.hide();
 function _showCrateBrowseHint() {
-  if (!_elCrateBrowseHint || cratePhase !== 'browsing' || crateFocusPhase) return;
-  _showCrateGuide();   // fuller dismissable guidance alongside the button pill
-  const multi = VINYL.records.length > 1;
-  if (isMobile) {
-    // Single record — nothing to browse, so drop the pill but keep the guide (tap-to-play still applies).
-    if (!multi) { clearTimeout(_crateBrowseHintTimer); _elCrateBrowseHint.classList.remove('visible', 'dim'); return; }
-    _elCrateBrowseHint.innerHTML =
-      `<span class="cbh-keys"><span class="feh-key">&lsaquo;</span><span class="feh-key">&rsaquo;</span></span>` +
-      `<span class="feh-label">tap arrows to browse records</span>`;
-  } else {
-    const browseKeys = multi
-      ? `<span class="cbh-keys"><span class="feh-key">&uarr;</span><span class="feh-key">&darr;</span></span><span class="feh-label">browse records</span><span class="feh-label feh-sep">&middot;</span>`
-      : '';
-    _elCrateBrowseHint.innerHTML = browseKeys + `<span class="feh-key">esc</span><span class="feh-label">close</span>`;
-  }
-  _elCrateBrowseHint.classList.remove('dim');
-  _elCrateBrowseHint.classList.add('visible');
-  clearTimeout(_crateBrowseHintTimer);
-  if (isMobile && multi) {
-    _crateBrowseHintTimer = setTimeout(() => _elCrateBrowseHint.classList.add('dim'), 8000);
-  }
+  if (cratePhase !== 'browsing' || crateFocusPhase) return;
+  const multi = VINYL.records.length > 1, close = [isMobile ? '@close' : 'Esc', 'Close', { go: 'Esc' }];
+  bar.show(isMobile ? [['@tap', 'Tap a record to play it'], close]
+    : [...(multi ? [['↑ ↓', 'Flip through']] : []), ['Space', 'Play this one', { main: 1 }], close], multi ? 'A crate of records. Flip through and pick one to hear.' : 'A crate of records.');
 }
 
 function _showCrateScEmbed(rec) {
@@ -1072,13 +1014,12 @@ registerExhibit({
         _panelWp.project(camera);
         const rx = (_panelWp.x * 0.5 + 0.5) * window.innerWidth;
         const ry = (-_panelWp.y * 0.5 + 0.5) * window.innerHeight;
-        _elPrompt.style.left = rx + 'px';
-        _elPrompt.style.top  = (ry - 36) + 'px';
+        core.placePrompt(rx, ry - 36);
         // Shared focus prompt (matches the photo carousel): desktop "click to focus / or press
         // space" + click glyph, mobile tap circle. Set once on the show transition; clicking the
         // aimed disc focuses it just like Space (core's click handler fires KeyE while it's up).
         if (!_elPrompt.classList.contains('visible')) {
-          renderFocusPrompt();
+          renderFocusPrompt('Play this one', 'Tap to play');
           _elPrompt.classList.add('visible');
         }
       } else {
@@ -1107,9 +1048,7 @@ registerExhibit({
         _startCrateFocus(crateAimedDisc); hidePrompt(); ctx.setCD(0.35);
       } else if (isMobile && crateFocusPhase === 'focused') {
         _startCrateUnfocus(); hidePrompt(); ctx.setCD(0.35);
-      } else if (isMobile && cratePhase === 'browsing' && !crateFocusPhase) {
-        _dismissCrate(); hidePrompt(); ctx.setCD(0.3);
-      }
+      }   // a tap that misses does nothing: Close is the way out
     }
 
     // Open / close scale animation + bob

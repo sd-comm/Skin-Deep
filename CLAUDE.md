@@ -37,6 +37,7 @@ public/                          — Cloudflare Pages web root (the deployed sit
   _headers         — Cloudflare cache rules (HTML+JS revalidate; webp cached a day)
   app/             — module graph (was js/; moved to dodge a /js/* zone Cache Rule)
     main.js        — manifest: imports the core + each exhibition module, then core.start()
+    guide.js       — every on-screen control guide: bars, prompts, key caps, icons (see "The control guide" below)
     tour.js        — scripted autopilot walkthrough; inert unless ?tour=1 (see below)
     core.js        — shared runtime: scene, player, lights, floaters, dust, input, tutorial,
                      minimap, the animation loop, the exhibition REGISTRY, and the carousel engine
@@ -73,7 +74,7 @@ public/                          — Cloudflare Pages web root (the deployed sit
   images/          — exhibition photo assets (per-exhibit subfolders)
   orb_tex.webp, tile.webp — legacy textures, no longer referenced by the app
 
-(dev-only, NOT deployed: tools/mosques/, optimize_textures.py, orb_tex.png / tile.png source textures)
+(dev-only, NOT deployed: tools/mosques/, tools/guides.mjs, optimize_textures.py, orb_tex.png / tile.png source textures)
 ```
 
 ### Exhibition module system
@@ -295,6 +296,23 @@ with the mosque; the pickable records, disc, turntable and fan are live. `tools/
   (`KEYS=1` keyboard only, `MOBILE=1` touch). Run the second after any change here.
 - The sound follows the disc, never the other way round: stop, pitch, scratching and the run-out all come from the disc's angular speed.
 - The game reads raw pointer and key events, not `input.use`: the core turns every touch into a synthetic `E`.
+
+### The control guide
+
+Every instruction on screen, in the hall, the exhibits, the mosques and both shops, comes from `app/guide.js` and the "THE CONTROL GUIDE" CSS block in
+`index.html`. Never style a guide anywhere else; that is how they drifted to different sizes.
+
+- **One scale:** `--g-fs` (16–21 px with the window, 16 on touch, 15 on a phone on its side), `--g-sm` for quiet text, `--g-lg` for a title. No other sizes, no capitals.
+- `bar.show([[keys, label, { main, go }]], line)` / `bar.hide()` is the exhibits' bar at the bottom; `fill(el, items, line)` puts the same bar in an element of your
+  own (the record shop); `prompt(label)` is the "Space · Open" pill beside a thing; `walking()` is the walking bar.
+- **Say what happens, not which key:** labels are verbs with a capital ("Take it out"), the next thing to do is `main` (amber), the way out is always last.
+- On touch show buttons, never key names: `@tap @drag @joystick @back @close @reload`. Buttons are at least 44 px. Every key drawn on screen can be pressed.
+- **A tap that misses does nothing.** Only Close, Back or Escape leaves; closing on a missed tap threw people out of the photos.
+- While a bar shows (`body.guide-on`) the walking bar, the joystick and, on touch, the map stand aside.
+- **One corner button, top left, always one step back:** exhibit → hall (`#hall-back`), shop or carousel → its mosque, mosque → hall (`#world-back`). The link to the
+  magazine (`#sd-return`, "Leave exhibition") shows only in the hall with nothing open, and returns late so a double press on Back can't leave the site.
+- `node tools/guides.mjs outDir [hall|exhibits|jama|sultan]` photographs every screen with a guide and fails on an odd size, an overlap, anything off screen, a small
+  button or a WebGL error. Run it at 1440x810, `SIZE=390x844` and `SIZE=844x390` after any change to a guide.
 
 ### Look and modelling rules
 

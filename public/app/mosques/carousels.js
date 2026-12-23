@@ -8,6 +8,7 @@ import { makeShade, outdoors } from './moving-shade.js';
 import { makeFlock } from './pigeons.js';
 import { LIT } from './pigeon-model.js';
 import { makeMarker } from './marker.js';
+import { bar, prompt } from '../guide.js';
 const THREE = window.THREE, TAU = Math.PI * 2, { sin, cos, min, max, abs, hypot, exp, PI } = Math, clamp = (v, a, b) => max(a, min(b, v)), ease = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
 // How the frames move at a place. Outdoors: the hall's height and pace, but wider, so the trailing camera (4.6 m) rides inside.
@@ -78,9 +79,8 @@ const photoMaterial = (uniforms) => new THREE.RawShaderMaterial({ glslVersion: T
   fragmentShader: `precision highp float; precision highp int; uniform vec4 uOrb; uniform vec3 SUN_DIR; uniform float uFade; ${LIT(1)} in vec2 vUv; in vec3 vP, vN; uniform vec3 cameraPosition; uniform sampler2D tPhoto; uniform float uShow, uNear, uHas; out vec4 c;
     void main() { if (thin(uShow * smoothstep(0.7, 1.7, length(cameraPosition - vP)))) discard; float s = smoothstep(-0.1, 0.5, dot(vN, SUN_DIR)) * gateAt(vP) * flockAt(vP, vN); vec3 a = mix(vec3(0.80, 0.77, 0.72), texture(tPhoto, vUv).rgb, uHas); c = vec4(a * mix(mix(0.80, 1.0, s), 1.0, uNear) * uFade, 1.0); }` });   // up close a photograph shows its own colours, nothing else
 
-const STYLE = `.bc-pill { position: fixed; z-index: 24; transform: translate(-50%, -50%); padding: 8px 15px; border-radius: 22px; font-size: 13px; letter-spacing: 0.04em; white-space: nowrap; pointer-events: none; color: rgba(255,235,205,0.95); background: rgba(12,7,4,0.66); border: 1px solid rgba(255,235,210,0.24); opacity: 0; transition: opacity 0.35s ease; }
-  .bc-pill.on { opacity: 1; } .bc-pill kbd { font: inherit; padding: 1px 6px; border: 1px solid rgba(255,235,210,0.3); border-radius: 4px; }
-  .bc-words { position: fixed; z-index: 24; left: 50%; top: 18px; transform: translateX(-50%); max-width: 52vw; padding: 7px 18px; border-radius: 16px; background: rgba(12,7,4,0.62); text-align: center; pointer-events: none; color: rgba(255,240,218,0.96); text-shadow: 0 1px 8px rgba(0,0,0,0.75); opacity: 0; transition: opacity 0.4s ease; } .bc-words.on { opacity: 1; } .bc-words b { display: block; font-weight: 400; font-size: 17px; letter-spacing: 0.04em; } .bc-words span { font-size: 13px; opacity: 0.82; } @media (max-width: 700px) { .bc-words { top: auto; bottom: 150px; max-width: 84vw; } .in-world #exhibit-guide { top: 62px; } }`;
+const STYLE = `
+  .bc-words { position: fixed; z-index: 24; left: 50%; top: 18px; transform: translateX(-50%); max-width: 52vw; padding: 7px 18px; border-radius: 16px; background: rgba(12,7,4,0.62); text-align: center; pointer-events: none; color: rgba(255,240,218,0.96); text-shadow: 0 1px 8px rgba(0,0,0,0.75); opacity: 0; transition: opacity 0.4s ease; } .bc-words.on { opacity: 1; } .bc-words b { display: block; font-weight: 400; font-size: var(--g-lg); } .bc-words span { font-size: var(--g-fs); opacity: 0.82; } @media (max-width: 700px) { .bc-words { top: auto; bottom: 150px; max-width: 84vw; } }`;
 
 // Soft dark on the floor under whatever hovers where no sun casts a shadow: [x, z, yaw, strength], [half-sizes]
 function floorShade({ scene, owned, hideInMirror }, n, y) {
@@ -101,15 +101,15 @@ export async function makeCarousels(kit, { site, surf, atlas, places: list }) {
   const { scene, owned, lite, hideInMirror } = kit, kept = new Map(), share = (k, make) => { if (!kept.has(k)) kept.set(k, make()); return kept.get(k); }, all = { ...kit, site, share };
   // The hall's runtime: input, the shared buttons and hints, photo loading. Absent in the dev viewer, which only looks.
   const core = document.getElementById('world-veil') ? (await import('../core.js')).core : null, $ = (id) => document.getElementById(id), touch = lite || window.matchMedia('(pointer: coarse)').matches;
-  const style = document.createElement('style'), pill = document.createElement('div'), words = document.createElement('div'); style.textContent = STYLE; pill.className = 'bc-pill'; words.className = 'bc-words'; if (core) document.body.append(style, pill, words); owned.push({ dispose() { style.remove(); pill.remove(); words.remove(); } });
-  pill.innerHTML = touch ? 'tap to focus' : 'click to focus &nbsp;·&nbsp; <kbd>Space</kbd>';
+  const style = document.createElement('style'), pill = document.createElement('div'), words = document.createElement('div'); style.textContent = STYLE; pill.className = 'g-prompt g-near'; words.className = 'bc-words'; if (core) document.body.append(style, pill, words); owned.push({ dispose() { style.remove(); pill.remove(); words.remove(); } });
+  if (core) pill.innerHTML = touch ? prompt('Tap to see it', '') : prompt('See it up close');
   const blank = new THREE.DataTexture(new Uint8Array([204, 196, 184, 255]), 1, 1); blank.needsUpdate = true; owned.push(blank);
   let gone = false; owned.push({ dispose() { gone = true; } });
 
   // ── Places ──
   const places = list.map((q) => {
     const at = { y: 0, ...q.at }, flock = q.birds ? makeFlock(all, { ...q.birds, at }) : null, shade = flock ? flock.shade : makeShade({ ...kit, S }, q.light || outdoors(LIGHT[site]), q.light ? 0 : lite ? 1024 : 2048);
-    return { name: q.name, light: q.light, at, flock, shade, photos: q.photos, orbit: { ...ORBIT, ...q.orbit }, label: q.label || 'open the exhibition', r: q.r || 3.8, floor: q.light ? floorShade(kit, q.photos.length + 1, at.y) : null, pics: null, marker: makeMarker({ ...all, S }, { at, ...q.star, shade, flock, material: (u) => frameMaterial(u, surf, lite) }) };
+    return { name: q.name, light: q.light, at, flock, shade, photos: q.photos, orbit: { ...ORBIT, ...q.orbit }, label: q.label || 'Open the exhibition', r: q.r || 3.8, floor: q.light ? floorShade(kit, q.photos.length + 1, at.y) : null, pics: null, marker: makeMarker({ ...all, S }, { at, ...q.star, shade, flock, material: (u) => frameMaterial(u, surf, lite) }) };
   });
   const usual = (i) => i % 2 ? 3 / 4 : 4 / 3, shape = (aspect, photo) => {      // the largest that fits the box, without stretching
     let w = BOX[0], h = w / aspect; if (h > BOX[1]) { h = BOX[1]; w = h * aspect; } return share(`frame ${w.toFixed(3)} ${h.toFixed(3)} ${photo}`, () => { const g = frameGeometry(w, h, { photo, cell: atlas }); g.size = [w, h]; owned.push(g); return g; });
@@ -136,7 +136,7 @@ export async function makeCarousels(kit, { site, surf, atlas, places: list }) {
   const undress = () => { const s = now.flock?.screens; if (s) for (const f of frames) { f.screen.on = false; const i = s.indexOf(f.screen); if (i >= 0) s.splice(i, 1); } now = null; };
 
   // ── State ──
-  let now = null, N = most, act = null, near = 0, t = 0, cx = 0, cz = 0, ang = 0, angTo = 0, leaving = false, focus = -1, aimed = -1, warm = 2, guideShut = false;
+  let now = null, N = most, act = null, near = 0, t = 0, cx = 0, cz = 0, ang = 0, angTo = 0, leaving = false, focus = -1, aimed = -1, warm = 2;
   const cam = { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 65, aspect: 1.6 }, v = new THREE.Vector3(), pos = new THREE.Vector3(), look = new THREE.Vector3(), quat = new THREE.Quaternion(), slot = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), ray = new THREE.Raycaster(), eye = new THREE.PerspectiveCamera();
   const slotAt = (i) => ang - i * TAU / N, open = () => act && !leaving && t > now.orbit.from + IN_DUR * 0.8;
 
@@ -164,24 +164,23 @@ export async function makeCarousels(kit, { site, surf, atlas, places: list }) {
   function central() { let best = -1, bd = 1.1; v.set(0, 0, -1).applyQuaternion(cam.q); const yaw = Math.atan2(v.x, v.z); for (const f of frames) if (f.i < N) { const p = f.node.position; let d = Math.atan2(p.x - cam.p.x, p.z - cam.p.z) - yaw; d = abs(d - TAU * Math.round(d / TAU)); if (d < bd) { bd = d; best = f.i; } } return best; }
 
   // ── On screen ── the hall's own hints and buttons
-  const hint = $('focus-escape-hint'), guide = $('exhibit-guide'), guideBody = $('exhibit-guide-body'), prev = $('exhibit-prev'), next = $('exhibit-next'), key = (k) => `<span class="feh-key">${k}</span>`, lab = (s) => `<span class="feh-label">${s}</span>`; let dimmer = 0, shown = '';
+  const prev = $('exhibit-prev'), next = $('exhibit-next'), out = (label) => [touch ? (label === 'Back' ? '@back' : '@close') : 'Esc', label, { go: 'Esc' }]; let shown = '';
   function hud(state) {
-    if (!core || state === shown) return; shown = state; clearTimeout(dimmer); const nav = state === 'orbit' || state === 'focus'; prev.classList.toggle('visible', nav); next.classList.toggle('visible', nav); hint.classList.toggle('visible', nav); hint.classList.remove('dim'); if (nav) dimmer = setTimeout(() => hint.classList.add('dim'), 7000);
-    if (state === 'orbit') hint.innerHTML = touch ? lab('tap a frame to focus') : key('spc') + lab('focus') + key('esc') + lab('close');
-    if (state === 'focus') hint.innerHTML = touch ? lab('tap to return') : `<span style="display:inline-flex;gap:4px">${key('&larr;')}${key('&rarr;')}</span>` + lab('browse') + lab('&middot;') + key('esc') + lab('back');
-    const g = state === 'orbit' && !guideShut; if (g) guideBody.innerHTML = touch ? 'These frames orbit around you. <b>Drag to look around</b> them, then <b>tap a frame</b> to bring it close and swipe through the rest. Tap away to close.' : `These frames orbit around you. Turn to look around them, then <b>click a frame</b> (or press ${key('spc')}) to bring it close and step through the rest with ${key('&larr;')}${key('&rarr;')}. ${key('esc')} closes.`; guide.classList.toggle('visible', g);
-    if (touch) core.jZone.style.visibility = state === 'focus' ? 'hidden' : '';
+    if (!core || state === shown) return; shown = state; const nav = state === 'orbit' || state === 'focus'; prev.classList.toggle('visible', nav); next.classList.toggle('visible', nav); if (!nav) bar.hide();
+    if (state === 'orbit') bar.show(touch ? [['@tap', 'Tap a photo'], out('Close')] : [['← →', 'Look around'], ['Space', 'See it up close', { main: 1 }], out('Close')], 'These photos circle around you. Pick one to see it up close.');
+    if (state === 'focus') bar.show([touch ? ['@drag', 'Swipe for more'] : ['← →', 'More photos'], out('Back')]);
+    if (touch) core.jZone.classList.toggle('focus-hidden', state === 'focus');
     const e = state === 'focus' && frames[focus].entry; words.classList.toggle('on', !!(e && (e.title || e.caption))); if (e) { words.replaceChildren(); if (e.title) { const b = document.createElement('b'); b.textContent = e.title; words.append(b); } if (e.caption) { const s = document.createElement('span'); s.textContent = e.caption; words.append(s); } }
   }
-  const hudOff = () => { hud('off'); pill.classList.remove('on'); };
+  const hudOff = () => { hud('off'); pill.classList.remove('visible'); };
 
   function begin(P, visit) {
     const ac = new AbortController(), on = { signal: ac.signal }; let cd = 0.4, kl = true, kr = true, sx = 0, sid = -1;
-    t = 0; leaving = false; focus = aimed = -1; dress(P); { const dx = visit.p.x - P.at.x, dz = visit.p.z - P.at.z, d = hypot(dx, dz), k = d > P.orbit.roam ? P.orbit.roam / d : 1; cx = P.at.x + dx * k; cz = P.at.z + dz * k; } ang = angTo = visit.yaw; $('world-hint')?.classList.remove('visible'); P.flock?.launch(cx, cz);
+    t = 0; leaving = false; focus = aimed = -1; dress(P); { const dx = visit.p.x - P.at.x, dz = visit.p.z - P.at.z, d = hypot(dx, dz), k = d > P.orbit.roam ? P.orbit.roam / d : 1; cx = P.at.x + dx * k; cz = P.at.z + dz * k; } ang = angTo = visit.yaw; P.flock?.launch(cx, cz);
     const step = (d) => { if (cd > 0 || !open()) return; cd = 0.28; angTo += d * TAU / N; if (focus >= 0) { focus = (focus + d + N) % N; shown = ''; hud('focus'); } };
-    const bring = (i) => { if (i < 0 || cd > 0) return; cd = 0.35; focus = i; pill.classList.remove('on'); hud('focus'); }, letGo = () => { focus = -1; cd = 0.35; hud('orbit'); };
+    const bring = (i) => { if (i < 0 || cd > 0) return; cd = 0.35; focus = i; pill.classList.remove('visible'); hud('focus'); }, letGo = () => { focus = -1; cd = 0.35; hud('orbit'); };
     for (const [b, d] of [[prev, -1], [next, 1]]) { b.addEventListener('click', () => step(d), on); b.addEventListener('touchstart', () => step(d), { ...on, passive: true }); }
-    guide.querySelector('.exhibit-guide-close')?.addEventListener('click', () => { guideShut = true; }, on);
+
     const el = core.renderer.domElement; el.addEventListener('touchstart', (e) => { sid = e.changedTouches[0].identifier; sx = e.changedTouches[0].clientX; }, { ...on, passive: true });
     el.addEventListener('touchmove', (e) => { if (focus < 0) return; for (const q of e.changedTouches) if (q.identifier === sid && abs(q.clientX - sx) > 55) { step(q.clientX < sx ? 1 : -1); sx = q.clientX; } }, { ...on, passive: true });
     act = {
@@ -192,15 +191,15 @@ export async function makeCarousels(kit, { site, surf, atlas, places: list }) {
         if (ready) {
           const L = !!(k.ArrowLeft || k.KeyA), R = !!(k.ArrowRight || k.KeyD); if (focus >= 0) { if (L && !kl) step(-1); if (R && !kr) step(1); } kl = L; kr = R; if (shown !== 'orbit' && shown !== 'focus') hud('orbit');
           if (focus < 0) {
-            const mouse = touch ? -1 : under(input.point); aimed = mouse >= 0 ? mouse : central(); if (input.tap && cd <= 0) { const h = under(input.tap); if (h >= 0) bring(h); else if (touch) act.dismiss(); else bring(aimed); } else if (input.use) bring(aimed);
+            const mouse = touch ? -1 : under(input.point); aimed = mouse >= 0 ? mouse : central(); if (input.tap && cd <= 0) { const h = under(input.tap); bring(h >= 0 ? h : aimed); } else if (input.use) bring(aimed);
           } else if (cd <= 0 && touch && input.tap) letGo();
-          if (focus < 0 && aimed >= 0 && !leaving) { v.copy(frames[aimed].node.position); v.y -= frames[aimed].h / 2 + 0.20; v.project(eye); pill.style.left = clamp((v.x * 0.5 + 0.5) * 100, touch ? 18 : 8, touch ? 82 : 92) + '%'; pill.style.top = clamp((0.5 - v.y * 0.5) * 100, 5, 90) + '%'; pill.classList.toggle('on', v.z < 1); } else pill.classList.remove('on');
+          if (focus < 0 && aimed >= 0 && !leaving) { v.copy(frames[aimed].node.position); v.y -= frames[aimed].h / 2 + 0.20; v.project(eye); pill.style.left = `clamp(9em, ${((v.x * 0.5 + 0.5) * 100).toFixed(2)}%, calc(100% - 9em))`; pill.style.top = clamp((0.5 - v.y * 0.5) * 100, 9, 74) + '%'; pill.classList.toggle('visible', v.z < 1); } else pill.classList.remove('visible');
         }
         if (leaving && frames.every(f => f.i >= N || f.k <= 0)) { act.end(); return false; }
       },
       close() { if (focus >= 0) letGo(); else act.dismiss(); },
       dismiss() { if (leaving) return; leaving = true; focus = -1; hudOff(); P.flock?.land(OUT_DUR + 0.15); },
-      end() { hudOff(); ac.abort(); if (core && touch) core.jZone.style.visibility = ''; for (const f of frames) f.node.visible = f.cast.visible = false; undress(); act = null; },
+      end() { hudOff(); ac.abort(); if (core && touch) core.jZone.classList.remove('focus-hidden'); for (const f of frames) f.node.visible = f.cast.visible = false; undress(); act = null; },
     };
     return act;
   }

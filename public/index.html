@@ -10,6 +10,7 @@
 <link rel="preload" as="script" href="three.min.js">
 <link rel="modulepreload" href="app/main.js">
 <link rel="modulepreload" href="app/core.js">
+<link rel="modulepreload" href="app/guide.js">
 <link rel="modulepreload" href="app/world/shading.js">
 <link rel="modulepreload" href="app/world/geometry.js">
 <link rel="modulepreload" href="app/world/hall.js">
@@ -29,51 +30,6 @@
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body { background: #000; overflow: hidden; font-family: 'Georgia', serif; }
   canvas { display: block; }
-  #ui {
-    position: fixed; bottom: 28px; left: 0; right: 0;
-    display: flex; justify-content: space-between; align-items: flex-end;
-    padding: 0 28px; pointer-events: none; z-index: 10;
-    transition: opacity 0.35s ease;
-  }
-  #key-space {
-    position: absolute; left: 50%; bottom: 6px;
-    transform: translateX(-50%);
-    opacity: 0; visibility: hidden;
-    transition: opacity 0.25s ease, visibility 0.25s ease, all 0.15s ease;
-  }
-  #key-space.active,
-  #key-space.tut-highlight {
-    opacity: 1; visibility: visible;
-  }
-  #ui.focus-hidden { opacity: 0 !important; }
-  .key {
-    width: 36px; height: 36px; border: 1px solid rgba(255,200,100,0.25); border-radius: 6px;
-    background: rgba(0,0,0,0.55); color: rgba(255,200,100,0.5); font-size: 11px;
-    display: flex; align-items: center; justify-content: center;
-    letter-spacing: 0.05em; transition: all 0.15s ease;
-    box-shadow: 0 2px 10px rgba(0,0,0,0.75), 0 0 0 1px rgba(255,200,100,0.04), inset 0 1px 0 rgba(255,220,140,0.07);
-    text-shadow: 0 0 8px rgba(255,200,100,0.15);
-  }
-  .key.active {
-    border-color: rgba(255,200,100,0.85); color: rgba(255,220,140,1);
-    background: rgba(255,180,60,0.14);
-    box-shadow: 0 0 18px rgba(255,180,60,0.45), 0 0 6px rgba(255,200,100,0.55), 0 2px 10px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,220,140,0.18);
-    text-shadow: 0 0 14px rgba(255,200,100,0.95), 0 0 4px rgba(255,220,140,0.7);
-  }
-  /* Camera glyph labelling the look/pan (← →) keys in the desktop control bar */
-  .ui-cam { display: block; filter: drop-shadow(0 0 6px rgba(255,180,60,0.18)); }
-  #toast {
-    position: fixed; top: 38%; left: 50%; transform: translate(-50%,-50%);
-    background: rgba(5,3,1,0.82); border: 1px solid rgba(255,200,100,0.35);
-    color: rgba(255,225,160,0.95); padding: 16px 28px; border-radius: 10px;
-    font-size: 13px; letter-spacing: 0.07em; pointer-events: none; opacity: 0;
-    transition: opacity 0.45s ease; text-align: center; max-width: 300px;
-    line-height: 1.7; z-index: 20; white-space: pre-line;
-    box-shadow: 0 8px 32px rgba(0,0,0,0.85), 0 0 48px rgba(255,180,60,0.07), inset 0 1px 0 rgba(255,200,100,0.1), inset 0 -1px 0 rgba(0,0,0,0.4);
-    text-shadow: 0 1px 8px rgba(255,180,60,0.25);
-    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-  }
-  #toast.visible { opacity: 1; }
   /* ── MOBILE VIRTUAL CONTROLS ── */
   #mobile-controls {
     display: none; position: fixed; bottom: 0; left: 0; right: 0; top: 0;
@@ -104,72 +60,7 @@
     will-change: transform;
   }
 
-  @media (pointer: coarse) {
-    #mobile-controls { display: block; }
-    #ui { display: none !important; }
-    #toast { font-size: 12px; padding: 12px 20px; max-width: 240px;
-             backdrop-filter: none; -webkit-backdrop-filter: none; }
-    #tut-card { backdrop-filter: none; -webkit-backdrop-filter: none; }
-    #welcome-card { backdrop-filter: none; -webkit-backdrop-filter: none; max-width: 300px; padding: 22px 24px; }
-    #exh-pan-card { backdrop-filter: none; -webkit-backdrop-filter: none; }
-  }
-
-  /* ── PROXIMITY INTERACT PROMPT ── */
-  #interact-prompt {
-    position: fixed; pointer-events: none; z-index: 25;
-    display: flex; flex-direction: column; align-items: center; gap: 5px;
-    transform: translate(-50%, -100%);
-    opacity: 0; transition: opacity 0.25s ease;
-    will-change: transform, opacity;
-  }
-  #interact-prompt.visible { opacity: 1; }
-  .ipr-label {
-    display: flex; flex-direction: column; align-items: center; gap: 3px;
-    font-family: Georgia, serif; font-size: 11px; letter-spacing: 0.12em;
-    color: rgba(255,220,140,0.9); text-transform: uppercase;
-    text-shadow: 0 0 10px rgba(255,180,60,0.8);
-    animation: ipr-pulse 1.1s ease-in-out infinite;
-  }
-  /* Desktop interact prompt: a smaller "or press SPACE" line beneath the main action, so the
-     dual click / keyboard interaction is spelled out (the bare circle read as a clickable button). */
-  .ipr-label .ipr-alt {
-    display: flex; align-items: center; gap: 6px;
-    color: rgba(255,220,140,0.6); text-shadow: none;   /* same size as the action line; dimmer + no glow for hierarchy */
-  }
-  .ipr-label .ipr-alt kbd {
-    font-family: Georgia, serif; font-size: 10px; letter-spacing: 0.06em;
-    color: rgba(255,225,150,0.95); padding: 2px 7px;
-    border: 1px solid rgba(255,200,100,0.5); border-radius: 4px;
-    background: rgba(0,0,0,0.5); box-shadow: 0 0 7px rgba(255,180,60,0.3);
-  }
-  #interact-prompt.door .ipr-label { padding: 7px 14px; border-radius: 16px; background: rgba(8,5,2,0.62); animation: none; }  /* over a daylit doorway */
-  .ipr-icon {
-    width: 52px; height: 52px;
-    border: 2px solid rgba(255,200,100,0.7); border-radius: 50%;
-    display: flex; align-items: center; justify-content: center;
-    background: rgba(0,0,0,0.45);
-    box-shadow: 0 0 18px rgba(255,180,60,0.55), 0 0 42px rgba(255,180,60,0.2);
-    animation: ipr-pulse 1.1s ease-in-out infinite;
-  }
-  .ipr-icon svg { display: block; }
-  .ipr-key {
-    font-family: Georgia, serif; font-size: 10px; letter-spacing: 0.08em;
-    color: rgba(255,220,140,0.9); padding: 3px 8px;
-    border: 1px solid rgba(255,200,100,0.5); border-radius: 4px;
-    background: rgba(0,0,0,0.5);
-    box-shadow: 0 0 10px rgba(255,180,60,0.4);
-    animation: ipr-pulse 1.1s ease-in-out infinite;
-  }
-  .ipr-pip {
-    width: 4px; height: 4px; border-radius: 50%;
-    background: rgba(255,200,100,0.7);
-    box-shadow: 0 0 6px rgba(255,180,60,0.8);
-    animation: ipr-pulse 1.1s ease-in-out infinite;
-  }
-  @keyframes ipr-pulse {
-    0%,100% { opacity: 0.6; transform: scale(0.95); }
-    50%      { opacity: 1;   transform: scale(1.05); }
-  }
+  .touch #mobile-controls { display: block; }
 
   /* ── EXHIBIT AIM RETICLE ── */
   #aim-reticle {
@@ -204,23 +95,6 @@
     50%      { transform: translate(-50%, -50%) scale(1.1); }
   }
 
-  /* ── FOCUS ESCAPE HINT ── */
-  #focus-escape-hint {
-    position: fixed; bottom: 28px; left: 50%;
-    transform: translateX(-50%);
-    pointer-events: none; z-index: 25;
-    display: flex; align-items: center; gap: 8px;
-    padding: 7px 16px 7px 12px; border-radius: 24px;
-    background: rgba(4,2,0,0.72);
-    border: 1px solid rgba(255,200,100,0.2);
-    box-shadow: 0 4px 24px rgba(0,0,0,0.8), inset 0 1px 0 rgba(255,200,100,0.07);
-    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-    opacity: 0; transition: opacity 0.5s ease;
-    white-space: nowrap;
-  }
-  #focus-escape-hint.visible { opacity: 1; }
-  #focus-escape-hint.dim { opacity: 0.22; transition: opacity 1.8s ease; }
-
   /* SoundCloud embed that takes over the focused record's centre */
   #crate-sc-embed {
     position: fixed; top: 50%; left: 50%;
@@ -237,7 +111,7 @@
   }
   #crate-sc-embed iframe { display: block; width: 100%; height: 300px; border: 0; }
   #crate-sc-credit {
-    font-size: 10px; color: #cccccc; line-break: anywhere; word-break: normal;
+    font-size: var(--g-sm); color: #cccccc; line-break: anywhere; word-break: normal;
     overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
     font-family: Interstate, 'Lucida Grande', 'Lucida Sans Unicode', 'Lucida Sans', Garuda, Verdana, Tahoma, sans-serif;
     font-weight: 100; padding: 4px 9px; background: rgba(4,2,0,0.72);
@@ -248,7 +122,7 @@
   #mpc-yt-embed {
     position: fixed; top: 50%; left: 50%;
     transform: translate(-50%, -50%) scale(0.92);
-    width: min(90vw, 720px); z-index: 30;
+    width: min(90vw, 720px, (100vh - 200px) * 16 / 9); z-index: 30;
     opacity: 0; pointer-events: none;
     transition: opacity 0.45s ease, transform 0.45s ease;
   }
@@ -284,59 +158,6 @@
   @keyframes mpc-spin { to { transform: rotate(360deg); } }
   #mpc-yt-frame.loaded #mpc-yt-poster,
   #mpc-yt-frame.loaded #mpc-yt-spin { opacity: 0; }
-  #mpc-yt-close {
-    position: absolute; top: -14px; right: -14px; z-index: 1;
-    width: 34px; height: 34px; border-radius: 50%;
-    border: 1px solid rgba(255,255,255,0.25); background: rgba(8,6,4,0.92); color: #f0e9da;
-    font: 400 22px/1 Georgia, serif; cursor: pointer;
-    display: flex; align-items: center; justify-content: center;
-    box-shadow: 0 4px 16px rgba(0,0,0,0.6);
-  }
-  #mpc-yt-close:hover { background: rgba(28,22,16,0.95); }
-  /* Reload affordance — mirror of the close button on the opposite corner. */
-  #mpc-yt-reload {
-    position: absolute; top: -14px; left: -14px; z-index: 1;
-    width: 34px; height: 34px; border-radius: 50%;
-    border: 1px solid rgba(255,255,255,0.25); background: rgba(8,6,4,0.92); color: #f0e9da;
-    font: 400 17px/1 Arial, sans-serif; cursor: pointer;
-    display: flex; align-items: center; justify-content: center;
-    box-shadow: 0 4px 16px rgba(0,0,0,0.6);
-    font-variant-emoji: text;
-  }
-  #mpc-yt-reload:hover { background: rgba(28,22,16,0.95); }
-
-  /* Dismissable exhibit guidance card (top-centre, clear of the focused content). Shared by
-     the MPC pads, the CRT screen, and the vinyl crate; each shows ALONGSIDE its button pill. */
-  .exhibit-guide {
-    position: fixed; top: 24px; left: 50%;
-    transform: translateX(-50%) translateY(-10px);
-    z-index: 26; width: calc(100% - 36px); max-width: 360px;
-    padding: 16px 20px; border-radius: 14px;
-    background: rgba(5,3,1,0.82); border: 1px solid rgba(255,200,100,0.3);
-    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-    box-shadow: 0 12px 48px rgba(0,0,0,0.9), 0 0 50px rgba(255,180,60,0.06), inset 0 1px 0 rgba(255,200,100,0.1);
-    color: rgba(255,225,160,0.95); font-family: Georgia, serif;
-    letter-spacing: 0.04em; line-height: 1.7;
-    opacity: 0; pointer-events: none;
-    transition: opacity 0.45s ease, transform 0.45s ease;
-  }
-  .exhibit-guide.visible { opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0); }
-  .exhibit-guide-title {
-    font-size: 10px; color: rgba(255,200,100,0.5); letter-spacing: 0.2em;
-    text-transform: uppercase; margin-bottom: 9px;
-  }
-  .exhibit-guide-body { font-size: 13px; }
-  .exhibit-guide-body b { color: rgba(255,215,130,1); font-weight: normal; }
-  .exhibit-guide-body .feh-key { display: inline-flex; vertical-align: middle; margin: 0 1px; }
-  .exhibit-guide-close {
-    position: absolute; top: 7px; right: 9px;
-    width: 26px; height: 26px; border-radius: 50%;
-    border: 1px solid rgba(255,200,100,0.25); background: rgba(8,6,4,0.6);
-    color: rgba(255,225,160,0.9); font: 400 18px/1 Georgia, serif; cursor: pointer;
-    display: flex; align-items: center; justify-content: center;
-  }
-  .exhibit-guide-close:hover { background: rgba(40,30,18,0.9); }
-
   /* CRT "channels" — a CENTERED modal lightbox, the same ad-blocker-safe structure as #mpc-yt-embed.
      A fixed, JS-repositioned iframe reads as a floating/sticky video player and gets cosmetically
      filtered (that's what hid the old screen-pinned CRT embed); a centered modal does not. The retro
@@ -347,7 +168,7 @@
   #crt-yt-embed {
     position: fixed; top: 50%; left: 50%;
     transform: translate(-50%, -50%) scale(0.92);
-    width: min(94vw, 820px); z-index: 30;
+    width: min(94vw, 820px, (100vh - 240px) * 16 / 9 + 148px); z-index: 30;
     opacity: 0; pointer-events: none;
     transition: opacity 0.45s ease, transform 0.45s ease;
   }
@@ -431,152 +252,28 @@
      then it fades back as the player loads. Declared after .loaded so it wins on equal specificity. */
   #crt-yt-frame.switching iframe { opacity: 0; transition: opacity 0.06s linear; }
   /* On-screen channel bar under the set (works on desktop + mobile). */
-  #crt-yt-controls {
-    display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 14px;
-  }
-  #crt-yt-controls button {
-    width: 44px; height: 34px; border-radius: 7px; cursor: pointer;
-    border: 1px solid rgba(150,240,170,0.35); background: rgba(10,16,12,0.92);
-    color: rgba(170,245,190,0.95); font: 400 15px/1 Arial, sans-serif;
-    display: flex; align-items: center; justify-content: center;
-    box-shadow: 0 3px 12px rgba(0,0,0,0.5);
-    /* Reinforce the per-glyph VS-15 (see the ◀/▶ markup): keep the ◀/▶ codepoints as flat
-       text glyphs, never iOS colour emoji. Declarative form for Safari 17+ / Chrome 111+. */
-    font-variant-emoji: text;
-  }
-  #crt-yt-controls button:hover { background: rgba(22,40,28,0.95); color: rgba(200,255,215,1); }
-  #crt-ch-label {
-    min-width: 96px; text-align: center;
-    font: 700 13px/1 monospace; letter-spacing: 0.12em;
-    color: rgba(150,240,170,0.92); text-shadow: 0 0 8px rgba(120,220,150,0.4);
-  }
-  /* Desktop drives channels with the side knobs (+ arrow keys), so the bottom ◀/▶ are hidden and
-     only the CH readout shows. On coarse pointers there's no room for side dials → flip it: hide
-     the knobs, show the bottom ◀/▶ bar. */
-  #crt-ch-prev, #crt-ch-next { display: none; }
-  @media (pointer: coarse) {
-    .crt-knob { display: none; }
-    #crt-yt-stage { gap: 0; }
-    #crt-ch-prev, #crt-ch-next { display: flex; }
-  }
-  #crt-yt-close {
-    position: absolute; top: -16px; right: -16px; z-index: 4;
-    width: 34px; height: 34px; border-radius: 50%;
-    border: 1px solid rgba(255,255,255,0.25); background: rgba(8,10,8,0.92); color: #e8f3ea;
-    font: 400 22px/1 Georgia, serif; cursor: pointer;
-    display: flex; align-items: center; justify-content: center;
-    box-shadow: 0 4px 16px rgba(0,0,0,0.6);
-  }
-  #crt-yt-close:hover { background: rgba(22,34,24,0.95); }
-
-  /* Crate prev/next reuse the exhibit carousel nav style (side, vertically centred).
-     Desktop cycles records with the up/down arrow keys, so the side buttons are mobile-only. */
-  #crate-prev-btn { left: 16px; }
-  #crate-next-btn { right: 16px; }
-  #crate-prev-btn, #crate-next-btn { display: none; }
-  @media (pointer: coarse) {
-    #crate-prev-btn, #crate-next-btn { display: flex; }
+  #crt-yt-controls { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 14px; }
+  #crt-ch-label { min-width: 7.5em; text-align: center; font: 400 var(--g-fs)/1 Georgia, serif; color: var(--g-ink); }
+  .touch .crt-knob { display: none; }
+  .touch #crt-yt-stage { gap: 0; }
+  /* a phone on its side: the picture takes the height above the guide, the dials flank it and the guide's own button closes it */
+  @media (max-height: 480px) {
+    #crt-yt-embed, #mpc-yt-embed { top: calc(50% - 38px); }
+    #mpc-yt-embed { width: min(100vw - 240px, (100vh - 104px) * 16 / 9); }
+    #crt-yt-embed { width: min(100vw - 100px, (100vh - 104px) * 16 / 9 + 124px); }
+    .touch #crt-yt-stage { gap: 14px; }
+    .touch .crt-knob { display: block; width: 48px; height: 48px; }
+    #crt-yt-controls, #crt-yt-close, #mpc-yt-close { display: none; }
   }
 
-  /* ── EXHIBIT CAROUSEL NAV (mobile) ── */
-  .exhibit-nav-btn {
-    position: fixed; top: 50%; z-index: 26;
-    width: 44px; height: 44px; border-radius: 50%;
-    display: flex; align-items: center; justify-content: center;
-    color: rgba(255,220,140,0.9);
-    background: rgba(4,2,0,0.72);
-    border: 1px solid rgba(255,200,100,0.3);
-    box-shadow: 0 4px 18px rgba(0,0,0,0.8), 0 0 14px rgba(255,180,60,0.18), inset 0 1px 0 rgba(255,200,100,0.08);
-    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-    cursor: pointer; opacity: 0; pointer-events: none;
-    transform: translateY(-50%);
-    transition: opacity 0.3s ease, transform 0.12s ease;
-  }
+  /* ── SIDE ARROWS ── previous / next. The crate's are for touch only: on desktop it flips with the up/down keys */
+  #crate-prev-btn, #exhibit-prev { left: max(14px, env(safe-area-inset-left)); }
+  #crate-next-btn, #exhibit-next { right: max(14px, env(safe-area-inset-right)); }
+  html:not(.touch) #crate-prev-btn, html:not(.touch) #crate-next-btn { display: none; }
+  .exhibit-nav-btn { position: fixed; top: 50%; z-index: 26; transform: translateY(-50%); opacity: 0; pointer-events: none; transition: opacity 0.3s ease, transform 0.12s ease; }
   .exhibit-nav-btn.visible { opacity: 1; pointer-events: auto; }
   .exhibit-nav-btn:active { transform: translateY(-50%) scale(0.92); }
-  #exhibit-prev { left: 16px; }
-  #exhibit-next { right: 16px; }
-  @media (pointer: coarse) {
-    .exhibit-nav-btn { backdrop-filter: none; -webkit-backdrop-filter: none; }
-  }
-  .feh-key {
-    font-family: Georgia, serif; font-size: 9px; letter-spacing: 0.08em;
-    color: rgba(255,220,140,0.9); padding: 2px 7px;
-    border: 1px solid rgba(255,200,100,0.45); border-radius: 4px;
-    background: rgba(0,0,0,0.5);
-    box-shadow: 0 0 8px rgba(255,180,60,0.3);
-    text-transform: uppercase;
-  }
-  .feh-label {
-    font-family: Georgia, serif; font-size: 10px; letter-spacing: 0.12em;
-    color: rgba(255,210,135,0.7); text-transform: uppercase;
-  }
-  /* Hint segment separator — a faint inline dot between segments on desktop; hidden on mobile,
-     where segments stack instead (see the coarse rule). */
-  .feh-sep { opacity: 0.35; margin: 0 6px; }
-  /* Segment wrapper. display:contents makes it vanish from layout on desktop — its spans act as
-     direct flex children, so the dotted single-line pill is byte-identical to before. On mobile
-     it becomes a real centred row (coarse rule below). */
-  .feh-seg { display: contents; }
-  @media (pointer: coarse) {
-    /* Narrow phones: a multi-segment hint — e.g. CRT's "◀ ▶ change channel · tap away to close
-       · ↻ reload if it won't play" — overflows on one nowrap line. Wrap whole segments, centred:
-       the two short segments sit on the first row and the longer one centres on a row below
-       (2-on-top, 1-underneath). Separators are hidden; each segment stays intact as one unit. */
-    #focus-escape-hint {
-      backdrop-filter: none; -webkit-backdrop-filter: none;
-      max-width: calc(100vw - 16px);
-      flex-wrap: wrap; justify-content: center; align-items: center;
-      white-space: normal; gap: 4px 14px;
-    }
-    #focus-escape-hint .feh-seg { display: flex; align-items: center; justify-content: center; gap: 5px; }
-    #focus-escape-hint .feh-sep { display: none; }
-  }
-
-  /* Crate record cycling hint (desktop keyboard only) */
-  #crate-browse-hint {
-    position: fixed; bottom: 28px; left: 50%;
-    transform: translateX(-50%);
-    pointer-events: none; z-index: 25;
-    display: flex; align-items: center; gap: 9px;
-    padding: 7px 16px; border-radius: 24px;
-    background: rgba(4,2,0,0.72);
-    border: 1px solid rgba(255,200,100,0.2);
-    box-shadow: 0 4px 24px rgba(0,0,0,0.8), inset 0 1px 0 rgba(255,200,100,0.07);
-    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-    opacity: 0; transition: opacity 0.45s ease;
-    white-space: nowrap;
-  }
-  #crate-browse-hint.visible { opacity: 1; }
-  #crate-browse-hint.dim { opacity: 0.22; transition: opacity 1.8s ease; }
-  #crate-browse-hint .cbh-keys { display: inline-flex; gap: 4px; }
-  #crate-browse-hint .feh-key { font-size: 11px; line-height: 1; padding: 3px 6px; }
-  @media (pointer: coarse) {
-    #crate-browse-hint { backdrop-filter: none; -webkit-backdrop-filter: none; }
-  }
-  @keyframes crate-nav-hint-pulse {
-    0%, 100% { box-shadow: 0 4px 18px rgba(0,0,0,0.8), 0 0 14px rgba(255,180,60,0.18), inset 0 1px 0 rgba(255,200,100,0.08); border-color: rgba(255,200,100,0.3); }
-    50% { box-shadow: 0 4px 18px rgba(0,0,0,0.8), 0 0 28px rgba(255,180,60,0.55), inset 0 1px 0 rgba(255,200,100,0.12); border-color: rgba(255,200,100,0.65); }
-  }
-  #crate-prev-btn.hint-pulse, #crate-next-btn.hint-pulse {
-    animation: crate-nav-hint-pulse 1.2s ease-in-out infinite;
-  }
-
-  /* Desktop: make the guided focus/browse hint pills much larger & more visible */
-  @media (pointer: fine) {
-    #focus-escape-hint, #crate-browse-hint {
-      bottom: 40px; gap: 13px; padding: 13px 28px; border-radius: 32px;
-      border-color: rgba(255,200,100,0.3);
-      box-shadow: 0 6px 32px rgba(0,0,0,0.85), inset 0 1px 0 rgba(255,200,100,0.1);
-    }
-    #focus-escape-hint .feh-key, #crate-browse-hint .feh-key {
-      font-size: 16px; padding: 5px 12px; border-radius: 6px;
-    }
-    #focus-escape-hint .feh-label, #crate-browse-hint .feh-label {
-      font-size: 16px;
-    }
-    #crate-browse-hint .cbh-keys { gap: 7px; }
-  }
+  .hint-pulse { animation: g-call 1.3s ease-out infinite; }
 
   #tut-overlay {
     position: fixed; inset: 0; z-index: 30; pointer-events: none;
@@ -588,22 +285,10 @@
     justify-content: flex-start;
     padding-top: 56px;
   }
-  #tut-card {
-    background: rgba(5,3,1,0.78); border: 1px solid rgba(255,200,100,0.3);
-    border-radius: 14px; padding: 24px 32px; text-align: center;
-    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-    box-shadow: 0 12px 48px rgba(0,0,0,0.9), 0 0 60px rgba(255,180,60,0.06), inset 0 1px 0 rgba(255,200,100,0.1);
-    max-width: 320px; color: rgba(255,225,160,0.95);
-    font-family: Georgia, serif; letter-spacing: 0.05em; line-height: 1.8;
-    pointer-events: none;
-  }
-  #tut-step { font-size: 10px; color: rgba(255,200,100,0.4); letter-spacing: 0.2em; text-transform: uppercase; margin-bottom: 10px; }
-  #tut-msg { font-size: 13px; margin-bottom: 0; }
-  #tut-hint:not(:empty) { margin-top: 18px; }
-  #tut-hint {
-    display: flex; align-items: center; justify-content: center;
-    gap: 10px; min-height: 0;
-  }
+  #tut-card { text-align: center; }
+  #tut-hint { display: flex; align-items: center; justify-content: center; gap: 10px; }
+  .tut-keys { display: grid; gap: .25em; justify-items: center; font-size: 1.35em; }
+  #tut-hint:not(:empty) { margin-top: 1em; }
 
   /* ── WELCOME CARD (shown when the room is first opened) ── */
   #welcome-overlay {
@@ -612,49 +297,17 @@
     opacity: 1; transition: opacity 0.5s ease;
   }
   #welcome-overlay.hidden { opacity: 0; pointer-events: none; }
-  #welcome-card {
-    background: rgba(5,3,1,0.78); border: 1px solid rgba(255,200,100,0.3);
-    border-radius: 14px; padding: 28px 34px; text-align: left;
-    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-    box-shadow: 0 12px 48px rgba(0,0,0,0.9), 0 0 60px rgba(255,180,60,0.06), inset 0 1px 0 rgba(255,200,100,0.1);
-    max-width: 360px; color: rgba(255,225,160,0.95);
-    font-family: Georgia, serif; letter-spacing: 0.04em; line-height: 1.8;
-    pointer-events: none;
-  }
-  #welcome-title {
-    font-size: 10px; color: rgba(255,200,100,0.45); letter-spacing: 0.2em;
-    text-transform: uppercase; margin-bottom: 14px; text-align: center;
-  }
-  #welcome-body { font-size: 13px; }
-  #welcome-body p { margin: 0 0 10px; }
-  #welcome-body p:last-child { margin-bottom: 0; }
-  #welcome-body b { color: rgba(255,215,130,1); font-weight: normal; }
-  #welcome-floaters-canvas {
-    display: block; width: 100%; height: 46px; margin: 12px 0 14px;
-    border-top: 1px solid rgba(255,200,100,0.14);
-    border-bottom: 1px solid rgba(255,200,100,0.14);
-  }
-  #welcome-dismiss {
-    margin-top: 18px; text-align: center; font-size: 10px;
-    color: rgba(255,200,100,0.4); letter-spacing: 0.18em; text-transform: uppercase;
-  }
-
-  /* Swipe arrows — mobile look tutorial */
-  .tut-swipe-r, .tut-swipe-l {
-    display: flex; align-items: center; gap: 6px;
-    color: rgba(255,200,100,0.75); font-size: 22px;
-  }
-  .tut-swipe-r { animation: tut-swipe-r-anim 1.4s ease-in-out infinite; }
-  .tut-swipe-l { animation: tut-swipe-l-anim 1.4s ease-in-out infinite; }
-  @keyframes tut-swipe-r-anim {
-    0%   { transform: translateX(-6px);  opacity: 0.3; }
-    55%  { transform: translateX(12px);  opacity: 1;   }
-    100% { transform: translateX(-6px);  opacity: 0.3; }
-  }
-  @keyframes tut-swipe-l-anim {
-    0%   { transform: translateX(6px);   opacity: 0.3; }
-    55%  { transform: translateX(-12px); opacity: 1;   }
-    100% { transform: translateX(6px);   opacity: 0.3; }
+  #welcome-body p { margin: 0 0 .7em; }
+  #welcome-body dl { display: grid; grid-template-columns: max-content 1fr; gap: .55em .9em; align-items: center; margin: 1em 0 0; }
+  #welcome-body dt { display: flex; justify-self: end; }
+  #welcome-floaters-canvas { display: block; width: 100%; height: 46px; margin: .9em 0; border: solid var(--g-edge); border-width: 1px 0; }
+  #welcome-dismiss { display: flex; justify-content: center; margin-top: 1.3em; }
+  @media (max-height: 480px) { #tut-overlay.tut-top { top: 10px; } #tut-card { padding: .7em 1.3em; } #tut-card > small { margin-bottom: .1em; } #crate-sc-embed { top: calc(50% - 38px); } #crate-sc-embed iframe { height: calc(100vh - 140px); } }
+  @media (max-height: 480px) {   /* two columns on a phone turned on its side */
+    #welcome-card { max-width: min(40em, calc(100vw - 28px)); }
+    #welcome-body { display: grid; grid-template-columns: 1fr max-content; column-gap: 2em; align-items: center; }
+    #welcome-body p, #welcome-floaters-canvas { grid-column: 1; margin: 0; }
+    #welcome-body dl { grid-column: 2; grid-row: 1 / 3; margin: 0; }
   }
 
   /* Guide dot — swipe prompt from the orb center */
@@ -673,17 +326,7 @@
     transform: translate(-50%, -50%);
     will-change: transform, left, top;
   }
-  #exh-pan-card {
-    position: absolute; bottom: calc(100% + 10px); left: 50%;
-    transform: translateX(-50%);
-    background: rgba(5,3,1,0.78); border: 1px solid rgba(255,200,100,0.3);
-    border-radius: 10px; padding: 9px 14px; text-align: center;
-    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-    box-shadow: 0 8px 32px rgba(0,0,0,0.85), 0 0 40px rgba(255,180,60,0.05), inset 0 1px 0 rgba(255,200,100,0.1);
-    color: rgba(255,225,160,0.92);
-    font-family: Georgia, serif; font-size: 11px; letter-spacing: 0.06em; line-height: 1.5;
-    white-space: nowrap;
-  }
+  #exh-pan-card { position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translateX(-50%); }
   #exh-pan-guide {
     position: absolute; top: 0; left: 0;
     width: 20px; height: 20px;
@@ -725,81 +368,6 @@
   }
   .tut-gdot-ball.swipe-left { animation-name: tut-gdot-l; }
 
-  /* Mouse drag hint — step 1 desktop */
-  .tut-mouse {
-    display: flex; flex-direction: column; align-items: center; gap: 4px;
-    color: rgba(255,200,100,0.75);
-  }
-  .tut-mouse-body {
-    width: 22px; height: 34px; border: 2px solid rgba(255,200,100,0.6); border-radius: 11px;
-    position: relative; display: flex; justify-content: center; padding-top: 5px;
-  }
-  .tut-mouse-dot {
-    width: 4px; height: 8px; background: rgba(255,200,100,0.9); border-radius: 2px;
-    animation: tut-mouse-scroll 1.4s ease-in-out infinite;
-  }
-  @keyframes tut-mouse-scroll {
-    0%,100% { transform: translateX(-4px); opacity: 0.4; }
-    50%      { transform: translateX(4px);  opacity: 1; }
-  }
-  .tut-mouse-label { font-size: 10px; color: rgba(255,200,100,0.5); letter-spacing: 0.1em; }
-
-  /* WASD block — step 2 desktop */
-  .tut-wasd {
-    display: flex; flex-direction: column; gap: 5px; align-items: center;
-    animation: tut-pulse 1.3s ease-in-out infinite;
-  }
-  @keyframes tut-pulse {
-    0%,100% { opacity: 0.55; } 50% { opacity: 1; }
-  }
-  .tut-wasd-row { display: flex; gap: 5px; }
-  .tut-k {
-    width: 28px; height: 28px; border: 1px solid rgba(255,200,100,0.55); border-radius: 5px;
-    background: rgba(255,180,60,0.12); color: rgba(255,220,140,0.9); font-size: 10px;
-    display: flex; align-items: center; justify-content: center; font-family: Georgia, serif;
-    box-shadow: 0 0 8px rgba(255,180,60,0.3);
-  }
-
-  /* Joystick hint — step 2 mobile */
-  .tut-joy {
-    width: 60px; height: 60px; border-radius: 50%;
-    border: 2px solid rgba(255,200,100,0.4); background: rgba(0,0,0,0.4);
-    position: relative; display: flex; align-items: center; justify-content: center;
-    animation: tut-pulse 1.3s ease-in-out infinite;
-  }
-  .tut-joy-knob {
-    width: 24px; height: 24px; border-radius: 50%;
-    background: radial-gradient(circle at 35% 35%, rgba(255,220,140,0.6), rgba(255,180,60,0.35));
-    border: 2px solid rgba(255,200,100,0.7); box-shadow: 0 0 8px rgba(255,180,60,0.4);
-    animation: tut-joy-anim 1.4s ease-in-out infinite;
-  }
-  @keyframes tut-joy-anim {
-    0%,100% { transform: translate(0,6px); }  50% { transform: translate(0,-6px); }
-  }
-
-  /* Interact button hint — step 3 */
-  .tut-interact {
-    width: 52px; height: 52px; border-radius: 50%;
-    border: 2px solid rgba(255,200,100,0.55); background: rgba(0,0,0,0.45);
-    display: flex; align-items: center; justify-content: center;
-    color: rgba(255,200,100,0.8);
-    animation: tut-interact-anim 1.3s ease-in-out infinite;
-    box-shadow: 0 0 0 0 rgba(255,180,60,0.5);
-  }
-  @keyframes tut-interact-anim {
-    0%   { box-shadow: 0 0 0 0px rgba(255,180,60,0.55); }
-    70%  { box-shadow: 0 0 0 14px rgba(255,180,60,0); }
-    100% { box-shadow: 0 0 0 0px rgba(255,180,60,0); }
-  }
-  /* Highlight ring on desktop space key */
-  .tut-highlight {
-    animation: tut-interact-anim 1.3s ease-in-out infinite !important;
-    border-color: rgba(255,200,100,0.85) !important;
-    box-shadow: 0 0 0 0 rgba(255,180,60,0.55), 0 0 18px rgba(255,180,60,0.4) !important;
-  }
-
-  /* Pulsing touch-here dot removed */
-
   /* ── MINIMAP ── */
   #minimap-wrap {
     position: fixed; top: 20px; right: 20px; z-index: 15;
@@ -816,13 +384,12 @@
   }
   #minimap-label {
     text-align: center; margin-top: 5px;
-    font-family: Georgia, serif; font-size: 9px; letter-spacing: 0.18em;
-    text-transform: uppercase; color: rgba(255,200,100,0.35);
+    font: 400 var(--g-sm)/1.3 Georgia, serif; color: rgba(255,225,170,0.6);
   }
   #minimap-progress {
     text-align: center; margin-top: 2px;
-    font-family: Georgia, serif; font-size: 11px; letter-spacing: 0.16em;
-    color: rgba(255,210,130,0.6);
+    font: 400 var(--g-sm)/1.3 Georgia, serif; letter-spacing: 0.08em;
+    color: rgba(255,225,170,0.8);
     transition: color 0.6s ease, text-shadow 0.6s ease;
   }
   #minimap-progress.complete {
@@ -830,27 +397,14 @@
     text-shadow: 0 0 10px rgba(255,190,80,0.6);
   }
 
-  /* ── SKIN DEEP RETURN LINK ── always-visible top-left redirect to the magazine */
-  #sd-return {
-    position: fixed; top: 14px; left: 14px; z-index: 40;
-    display: flex; align-items: center; gap: 6px;
-    padding: 6px 11px; border-radius: 20px;
-    font-family: Georgia, serif; font-size: 10px; letter-spacing: 0.14em;
-    text-transform: uppercase; text-decoration: none;
-    color: rgba(255,215,140,0.7);
-    background: rgba(4,2,0,0.55);
-    border: 1px solid rgba(255,200,100,0.22);
-    box-shadow: 0 2px 12px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,200,100,0.06);
-    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-    transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
-  }
-  #sd-return:hover {
-    color: rgba(255,228,160,0.95);
-    border-color: rgba(255,200,100,0.5);
-    background: rgba(8,5,1,0.7);
-  }
-  #sd-return svg { display: block; opacity: 0.8; }
-  @media (pointer: coarse) { #sd-return { backdrop-filter: none; -webkit-backdrop-filter: none; } }
+  /* ── THE CORNER ── one button, top left, always one step back: out of an exhibit to the hall, out of a mosque's exhibition to the mosque, out of
+     the mosque to the hall. Only in the hall, with nothing open, is it the way out to the magazine. */
+  #sd-return, #hall-back, #world-back { left: max(12px, env(safe-area-inset-left)); }
+  #hall-back, #world-back { z-index: 30; display: none; }
+  #sd-return { z-index: 34; transition: opacity 0.4s ease 0.9s, visibility 0s linear 0.9s; }   /* late to return, so a double press on Back never leaves the site */
+  .exhibit-open #sd-return, .in-world #sd-return { opacity: 0; visibility: hidden; transition: none; }
+  .exhibit-open #hall-back, .in-world #world-back { display: inline-flex; }
+  .g-corner svg { width: 1em; height: 1em; flex: none; }
 
   /* ── SPLASH / LOADING ── painted on first parse (no JS); core.js adds .hidden after ~1s.
      Deliberately minimal and compositor-friendly: a STATIC orb glow (no animation that could
@@ -909,100 +463,124 @@
   #world-place { font-size: 13px; letter-spacing: 0.14em; color: rgba(245,225,200,0.55); font-style: italic; white-space: pre; }
   #world-bar { width: 184px; height: 1px; margin-top: 18px; background: rgba(245,225,200,0.16); overflow: hidden; }
   #world-bar-fill { height: 100%; background: rgba(245,225,200,0.85); transform: scaleX(0); transform-origin: left; transition: transform 0.35s ease; }
-  #world-back, #world-hint, #world-prompt {
-    position: fixed; z-index: 28; font-family: Georgia, serif; color: rgba(255,240,220,0.92);
-    background: rgba(20,12,8,0.50); border: 1px solid rgba(255,235,210,0.22); border-radius: 20px;
-    opacity: 0; visibility: hidden; transition: opacity 0.5s ease, visibility 0s linear 0.5s;
-  }
-  #world-back { top: 14px; right: 14px; padding: 7px 14px; font-size: 11px; letter-spacing: 0.08em; cursor: pointer; }
-  #world-back:hover, #world-back:focus-visible { background: rgba(20,12,8,0.75); border-color: rgba(255,235,210,0.5); outline: none; }
-  #world-hint { bottom: 26px; left: 50%; transform: translateX(-50%); padding: 9px 18px; font-size: 12px; white-space: nowrap; pointer-events: none; }
-  #world-prompt { bottom: 24%; left: 50%; transform: translateX(-50%); padding: 11px 22px; font-size: 14px; letter-spacing: 0.04em; white-space: nowrap; cursor: pointer; }
-  #world-hint kbd, #world-prompt kbd { font: inherit; padding: 1px 6px; border: 1px solid rgba(255,235,210,0.3); border-radius: 4px; }
-  #world-hint.visible, #world-prompt.visible, .in-world #world-back { opacity: 1; visibility: visible; transition: opacity 0.5s ease; }
   .in-world #ui, .in-world #minimap-wrap, .in-world #interact-prompt, .in-world #toast, .in-world #tut-overlay, .in-world #tut-guide-dot { display: none !important; }
-  @media (pointer: coarse) { .in-world #joystick-zone { opacity: 1; pointer-events: auto; } #world-hint { bottom: 176px; font-size: 11px; } }
+  .in-world #joystick-zone { opacity: 1; pointer-events: auto; }
+
+  /* ══ THE CONTROL GUIDE ══ (app/guide.js) one scale and one look for everything that tells the visitor what to do. Sizes are all ems of
+     --g-fs; nothing else sets its own. */
+  :root {
+    --g-fs: clamp(16px, 9.5px + 0.45vw, 21px); --g-sm: calc(var(--g-fs) * 0.84); --g-lg: calc(var(--g-fs) * 1.3);
+    --g-ink: rgba(255,243,224,0.96); --g-soft: rgba(255,238,214,0.74); --g-bg: rgba(14,9,6,0.78); --g-edge: rgba(255,232,204,0.24); --g-call: #ffcf7a;
+    --g-low: max(20px, env(safe-area-inset-bottom)); --joy: 176px;
+  }
+  .touch { --g-fs: 16px; }
+  @media (max-height: 480px) { :root { --g-fs: 15px; --g-low: max(12px, env(safe-area-inset-bottom)); } }
+  .g-bar, .g-prompt, .g-card, .g-corner, .g-round {
+    font: 400 var(--g-fs)/1.35 Georgia, serif; color: var(--g-ink); background: var(--g-bg); border: 1px solid var(--g-edge); box-shadow: 0 4px 22px rgba(0,0,0,0.42);
+    -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none;
+  }
+  .g-key {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 1.9em; height: 1.9em; padding: 0 0.5em; border-radius: 0.4em;
+    font: inherit; line-height: 1; color: var(--g-ink); background: rgba(255,238,214,0.13); border: 1px solid rgba(255,232,204,0.5); border-bottom-width: 2px;
+    transition: background 0.12s, color 0.12s;
+  }
+  .g-keys { display: inline-flex; gap: 0.25em; }
+  .g-icon { width: 1.5em; height: 1.5em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .g-bar [data-code], .g-card [data-code] { pointer-events: auto; cursor: pointer; touch-action: manipulation; }
+  .g-key.on, .g-item.main .g-key, .g-prompt .g-key { color: #1d1208; background: var(--g-call); border-color: var(--g-call); }
+  .g-item.main .g-icon, .g-prompt .g-icon { color: var(--g-call); }
+
+  /* the bar: bottom centre, always the same place */
+  .g-bar {
+    position: fixed; z-index: 31; left: 50%; bottom: var(--g-low); transform: translateX(-50%); width: max-content; max-width: min(calc(100vw - 20px), 62em);
+    padding: 0.6em 1.1em; border-radius: 1.3em; text-align: center; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity 0.4s ease, visibility 0s linear 0.4s;
+  }
+  .g-bar.visible { opacity: 1; visibility: visible; transition: opacity 0.4s ease; }
+  .g-bar.visible.easy { opacity: 0.6; transition-duration: 1.2s; }
+  .g-line { margin: 0.1em 0.3em 0.55em; }
+  .g-line b { display: block; font-weight: 400; font-size: var(--g-lg); line-height: 1.25; }
+  .g-line span { color: var(--g-soft); }
+  .g-items { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.4em 1.4em; }
+  .g-item { display: inline-flex; align-items: center; gap: 0.5em; font: inherit; color: inherit; background: none; border: 0; padding: 0; white-space: nowrap; }
+  button.g-item { pointer-events: auto; cursor: pointer; touch-action: manipulation; }
+  button.g-item:hover, button.g-item:focus-visible { color: var(--g-call); outline: none; }
+  /* on touch, what can be pressed looks like a button and is a thumb wide; what is only advice doesn't */
+  .touch .g-items { gap: 0.5em 0.9em; }
+  .touch button.g-item { min-height: 44px; padding: 0 1em; border-radius: 22px; background: rgba(255,238,214,0.13); border: 1px solid rgba(255,232,204,0.4); }
+  .touch button.g-item.main { color: #1d1208; background: var(--g-call); border-color: var(--g-call); }
+  .touch button.g-item.main .g-icon { color: inherit; }
+  .touch button.g-item .g-icon { width: 1.2em; height: 1.2em; }
+
+  /* the walking guide. On touch it sits beside the joystick it talks about, and leaves altogether once it has been understood */
+  .in-shop-game #joystick-zone { display: none !important; }
+  .guide-on #ui, .tut-early #ui, .g-walk.aside, #ui.focus-hidden { opacity: 0 !important; visibility: hidden !important; }
+  .touch .g-walk { left: max(12px, env(safe-area-inset-left)); transform: none; max-width: calc(100vw - 190px); bottom: calc(var(--g-low) + 22px); }
+  .touch .g-walk .g-items { flex-direction: column; align-items: flex-start; }
+  .touch .guide-on #minimap-wrap { opacity: 0; }   /* a phone has no room for both */
+  .touch .g-walk.visible.easy { opacity: 0; }
+  /* an open exhibit has its own way out, so the joystick makes room for it */
+  .touch .guide-on #joystick-zone { opacity: 0; visibility: hidden; }
+
+  /* the prompt */
+  .g-prompt { display: inline-flex; align-items: center; gap: 0.55em; padding: 0.5em 1em 0.5em 0.6em; border-radius: 1.6em; white-space: nowrap; opacity: 0; visibility: hidden; transition: opacity 0.25s ease, visibility 0s linear 0.25s; }
+  .g-prompt.visible { opacity: 1; visibility: visible; transition: opacity 0.25s ease; }
+  .g-prompt small { font-size: 1em; color: var(--g-soft); }
+  .g-prompt .g-key, .g-prompt .g-icon { border-radius: 0.4em; animation: g-call 1.5s ease-out infinite; }
+  .g-prompt .g-icon { border-radius: 50%; }
+  @keyframes g-call { 0% { box-shadow: 0 0 0 0 rgba(255,207,122,0.6); } 70%, 100% { box-shadow: 0 0 0 0.7em rgba(255,207,122,0); } }
+  #interact-prompt, .g-near { position: fixed; z-index: 25; pointer-events: none; transform: translate(-50%, -100%); will-change: transform; }
+  .g-near { transform: translate(-50%, -50%); }
+  #world-prompt { position: fixed; z-index: 28; left: 50%; bottom: 24%; transform: translateX(-50%); cursor: pointer; }
+  .touch #world-prompt { bottom: calc(var(--joy) + 14px); min-height: 48px; }
+  @media (max-height: 480px) { .touch #world-prompt { bottom: 24%; } }
+
+  /* cards, corners, round buttons */
+  .g-card { padding: 1.2em 1.5em; border-radius: 1em; max-width: min(24em, calc(100vw - 28px)); line-height: 1.5; }
+  .g-card h2 { font: inherit; font-size: var(--g-lg); line-height: 1.25; margin: 0 0 .6em; text-align: center; }
+  .g-card > small { display: block; font-size: var(--g-sm); color: var(--g-soft); margin-bottom: 0.4em; }
+  .g-corner { position: fixed; top: max(12px, env(safe-area-inset-top)); z-index: 28; display: inline-flex; align-items: center; gap: 0.4em; height: 2.7em; padding: 0 1.1em; border-radius: 1.35em; font-size: var(--g-sm); white-space: nowrap; text-decoration: none; cursor: pointer; }
+  .touch .g-corner { height: 44px; border-radius: 22px; }
+  .g-corner:hover, .g-corner:focus-visible, .g-round:hover, .g-round:focus-visible { color: var(--g-call); outline: none; }
+  .g-round { width: 48px; height: 48px; padding: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation; }
+  .g-round .g-icon { width: 20px; height: 20px; }
+  .g-round.shut { position: absolute; top: -20px; right: -12px; z-index: 4; }
+  #toast { position: fixed; top: 38%; left: 50%; transform: translate(-50%, -50%); z-index: 20; width: max-content; text-align: center; white-space: pre-line; pointer-events: none; opacity: 0; transition: opacity 0.45s ease; }
+  #toast.visible { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .g-prompt .g-key, .g-prompt .g-icon, .hint-pulse { animation: none; } }
 
 </style>
 </head>
-<body>
+<body class="tut-early">
 <!-- Splash: veils the cold-start (shader compile + first frames + camera settle) for ~1s, then
      core.js fades it out. Purely CSS-driven: a static orb glow + a loading bar that fills via a
      compositor-only transform, so it stays smooth even while the GPU is warming up behind it. -->
-<a id="sd-return" href="https://skindeepmag.com/seasons/faith" target="_top" rel="noopener" aria-label="Return to Skin Deep">
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M15 18l-6-6 6-6"/></svg>
-  Skin Deep
+<a id="sd-return" class="g-corner" href="https://skindeepmag.com/seasons/faith" target="_top" rel="noopener" aria-label="Leave the exhibition and go to the Skin Deep website">
+  Leave exhibition
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17L17 7M9 7h8v8"/></svg>
 </a>
+<button id="hall-back" class="g-corner" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>Back to the main hall</button>
 <div id="splash">
   <div class="splash-orb"></div>
   <div class="splash-title">YAQEEN</div>
   <div class="splash-bar"><div class="splash-bar-fill"></div></div>
 </div>
-<div id="ui">
-  <div style="display:flex;flex-direction:column;gap:6px;align-items:center">
-    <div style="display:flex;justify-content:center"><div class="key" id="key-w">W</div></div>
-    <div style="display:flex;gap:6px">
-      <div class="key" id="key-a">A</div>
-      <div class="key" id="key-s">S</div>
-      <div class="key" id="key-d">D</div>
-    </div>
-  </div>
-  <div class="key" id="key-space" style="width:auto;padding:0 10px;font-size:10px">
-    space
-  </div>
-  <div style="display:flex;flex-direction:column;gap:6px;align-items:center">
-    <svg class="ui-cam" viewBox="0 0 24 24" fill="none" stroke="rgba(255,200,100,0.5)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" width="24" height="24"><path d="M15 10l4.553-2.069A1 1 0 0121 8.87v6.258a1 1 0 01-1.447.894L15 14"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg>
-    <div style="display:flex;gap:6px">
-      <div class="key" id="key-left">←</div>
-      <div class="key" id="key-right">→</div>
-    </div>
-  </div>
-</div>
-<div id="toast"></div>
-<div id="interact-prompt">
-  <div class="ipr-label" id="ipr-label"></div>
-  <div class="ipr-icon" id="ipr-icon"></div>
-  <div class="ipr-pip"></div>
-</div>
+<!-- Guides: app/guide.js fills these -->
+<div id="ui" class="g-bar g-walk visible"></div>
+<div id="guide-bar" class="g-bar" role="status"></div>
+<div id="toast" class="g-card"></div>
+<div id="interact-prompt" class="g-prompt"></div>
 <div id="aim-reticle"></div>
-<div id="focus-escape-hint"></div>
-<div id="crate-browse-hint"><span class="cbh-keys"><span class="feh-key">&uarr;</span><span class="feh-key">&darr;</span></span><span class="feh-label">browse records</span><span class="feh-label" style="opacity:0.35;margin:0 6px">&middot;</span><span class="feh-key">esc</span><span class="feh-label">close</span></div>
 <div id="crate-sc-embed">
   <iframe id="crate-sc-iframe" width="100%" height="300" scrolling="no" frameborder="no" allow="autoplay; encrypted-media"></iframe>
   <div id="crate-sc-credit"><a href="https://soundcloud.com/user-612196404" title="NTS 2023" target="_blank">NTS 2023</a> &middot; <a href="https://soundcloud.com/user-612196404/in-faith-w-provhat-goldtooth" title="In Faith w/ Provhat &amp; GoldTooth 150823" target="_blank">In Faith w/ Provhat &amp; GoldTooth 150823</a></div>
 </div>
 <div id="mpc-yt-embed">
-  <button id="mpc-yt-close" aria-label="close">&times;</button>
-  <!-- ↻ re-kicks the current clip when YouTube throws its transient "try again later" playback
-       error (server-side; can't be caught in the cross-origin frame). Mirrors the close button. -->
-  <button id="mpc-yt-reload" aria-label="reload" title="Reload (if the video won't play)">&#8635;&#xFE0E;</button>
+  <button id="mpc-yt-close" class="g-round shut" aria-label="close"><svg class="g-icon" viewBox="0 0 24 24"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg></button>
   <div id="mpc-yt-frame">
     <iframe id="mpc-yt-iframe" scrolling="no" frameborder="no" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>
     <div id="mpc-yt-poster"></div>
     <div id="mpc-yt-spin"></div>
   </div>
-</div>
-<!-- Dismissable guidance cards (shared .exhibit-guide styling), one per interactive piece.
-     Each is filled + toggled by its own exhibit module; the × sets a session-dismiss flag. -->
-<div id="mpc-pad-guide" class="exhibit-guide">
-  <button id="mpc-pad-guide-close" class="exhibit-guide-close" aria-label="dismiss">&times;</button>
-  <div class="exhibit-guide-title">The drum pads</div>
-  <div id="mpc-pad-guide-body" class="exhibit-guide-body"></div>
-</div>
-<div id="crt-guide" class="exhibit-guide">
-  <button id="crt-guide-close" class="exhibit-guide-close" aria-label="dismiss">&times;</button>
-  <div class="exhibit-guide-title">The television</div>
-  <div id="crt-guide-body" class="exhibit-guide-body"></div>
-</div>
-<div id="crate-guide" class="exhibit-guide">
-  <button id="crate-guide-close" class="exhibit-guide-close" aria-label="dismiss">&times;</button>
-  <div class="exhibit-guide-title">The record crate</div>
-  <div id="crate-guide-body" class="exhibit-guide-body"></div>
-</div>
-<div id="exhibit-guide" class="exhibit-guide">
-  <button id="exhibit-guide-close" class="exhibit-guide-close" aria-label="dismiss">&times;</button>
-  <div class="exhibit-guide-title">The photographs</div>
-  <div id="exhibit-guide-body" class="exhibit-guide-body"></div>
 </div>
 <!-- CRT "channels": a CENTERED modal lightbox, structurally identical to #mpc-yt-embed (the
      known-good embed that ad-blockers leave alone — a fixed, JS-repositioned iframe reads as a
@@ -1010,7 +588,7 @@
      screen-pinned CRT embed). Retro CRT character is pure CSS dressing (bezel + scanlines +
      static-blink), NOT positioning. Two-level: composited outer → #crt-yt-frame does the clip. -->
 <div id="crt-yt-embed">
-  <button id="crt-yt-close" aria-label="close">&times;</button>
+  <button id="crt-yt-close" class="g-round shut" aria-label="close"><svg class="g-icon" viewBox="0 0 24 24"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg></button>
   <div id="crt-yt-stage">
     <button id="crt-knob-prev" class="crt-knob" aria-label="previous channel"><span class="crt-knob-face"></span></button>
     <div id="crt-yt-frame">
@@ -1022,45 +600,30 @@
     <button id="crt-knob-next" class="crt-knob" aria-label="next channel"><span class="crt-knob-face"></span></button>
   </div>
   <div id="crt-yt-controls">
-    <!-- &#xFE0E; = VARIATION SELECTOR-15 (text presentation). ◀/▶ are dual-presentation
-         codepoints that iOS Safari otherwise renders as colour "play/reverse" emoji,
-         ignoring font-family; VS-15 forces the flat monochrome glyph on every platform. -->
-    <button id="crt-ch-prev" aria-label="previous channel">&#9664;&#xFE0E;</button>
-    <span id="crt-ch-label">CH 01 / 09</span>
-    <button id="crt-ch-next" aria-label="next channel">&#9654;&#xFE0E;</button>
-    <!-- ↻ re-kicks the current channel when YouTube throws its transient "try again later"
-         playback error (server-side; can't be caught in the cross-origin frame). VS-15 keeps
-         the glyph flat, never an iOS colour emoji — same reason as the ◀/▶ above. -->
-    <button id="crt-ch-reload" aria-label="reload channel" title="Reload (if the video won't play)">&#8635;&#xFE0E;</button>
+    <button id="crt-ch-prev" class="g-round" aria-label="previous channel"><svg class="g-icon" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <span id="crt-ch-label">Channel 1 of 9</span>
+    <button id="crt-ch-next" class="g-round" aria-label="next channel"><svg class="g-icon" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
   </div>
 </div>
-<button id="crate-prev-btn" class="exhibit-nav-btn" aria-label="previous record">
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M15 18l-6-6 6-6"/></svg>
-</button>
-<button id="crate-next-btn" class="exhibit-nav-btn" aria-label="next record">
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M9 18l6-6-6-6"/></svg>
-</button>
-<button id="exhibit-prev" class="exhibit-nav-btn" aria-label="previous image">
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M15 18l-6-6 6-6"/></svg>
-</button>
-<button id="exhibit-next" class="exhibit-nav-btn" aria-label="next image">
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M9 18l6-6-6-6"/></svg>
-</button>
+<button id="crate-prev-btn" class="exhibit-nav-btn g-round" aria-label="previous record"><svg class="g-icon" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+<button id="crate-next-btn" class="exhibit-nav-btn g-round" aria-label="next record"><svg class="g-icon" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
+<button id="exhibit-prev" class="exhibit-nav-btn g-round" aria-label="previous image"><svg class="g-icon" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+<button id="exhibit-next" class="exhibit-nav-btn g-round" aria-label="next image"><svg class="g-icon" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
 <div id="tut-guide-dot"><div class="tut-gdot-ring"></div><div class="tut-gdot-ball"></div></div>
 <div id="exh-pan-wrap">
   <div id="exh-pan-guide"><div class="tut-gdot-ring"></div><div class="tut-gdot-ball"></div></div>
-  <div id="exh-pan-card">Swipe the orb to look around</div>
+  <div id="exh-pan-card" class="g-prompt visible">Swipe to look around</div>
 </div>
 <div id="tut-overlay">
-  <div id="tut-card">
-    <div id="tut-step">Step 1 of 5</div>
+  <div id="tut-card" class="g-card">
+    <small id="tut-step">Step 1 of 5</small>
     <div id="tut-msg"></div>
     <div id="tut-hint"></div>
   </div>
 </div>
 <div id="welcome-overlay" class="hidden">
-  <div id="welcome-card">
-    <div id="welcome-title">Welcome to the exhibition</div>
+  <div id="welcome-card" class="g-card">
+    <h2 id="welcome-title">Welcome to the exhibition</h2>
     <div id="welcome-body"></div>
     <div id="welcome-dismiss"></div>
   </div>
@@ -1071,9 +634,9 @@
   <div id="minimap-progress" aria-hidden="true">0 / 0</div>
 </div>
 <div id="world-veil" role="status"><div id="world-title"></div><div id="world-place"></div><div id="world-bar"><div id="world-bar-fill"></div></div></div>
-<button id="world-back" type="button">Return to the exhibition</button>
-<div id="world-hint"></div>
-<div id="world-prompt" role="button"></div>
+<button id="world-back" class="g-corner" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg><span>Back to the main hall</span></button>
+<div id="world-hint" class="g-bar g-walk"></div>
+<div id="world-prompt" class="g-prompt" role="button"></div>
 <div id="mobile-controls">
   <div id="joystick-zone">
     <div id="joystick-base"></div>

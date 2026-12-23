@@ -4,6 +4,7 @@ import { pieceGeometry, makeGemMaterial, makeBrassMaterial, slimRing, buildOrb }
 import { frameMoulding } from './world/geometry.js';
 import * as parts from './world/parts.js';
 import { createWarmer } from './world/warm.js';
+import { isMobile, bar, caps, prompt, walking, WALK } from './guide.js';
 
 // Boot timestamp (≈ page parse) — start() holds the splash to a minimum on-screen time from here.
 const _bootT0 = performance.now();
@@ -572,14 +573,6 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
 scene.fog = new THREE.FogExp2(0x000000, 0.032);
 
-// Mobile = coarse primary pointer AND no fine pointer anywhere. The `any-pointer: fine`
-// guard keeps touchscreen desktops/laptops (mouse + touch) on the full-quality path.
-// `?mobile=1` / `?desktop=1` force a mode for local testing.
-const _qp = new URLSearchParams(location.search);
-const _qpMode = _qp.get('mobile') === '1' ? true : _qp.get('desktop') === '1' ? false : null;
-const isMobile = _qpMode != null ? _qpMode
-  : window.matchMedia('(pointer: coarse)').matches
-    && !window.matchMedia('(any-pointer: fine)').matches;
 // powerPreference: pick the discrete GPU on dual-GPU laptops (no visual change, pure throughput).
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 // Adaptive resolution scaling — DPR is tuned at runtime to hold ~60fps (see animate()).
@@ -1013,11 +1006,11 @@ const EXHIBIT_FOCUS_DUR  = 0.62;
 const EXHIBIT_FOCUS_SWITCH_DUR = 0.48;
 const EXHIBIT_FOCUS_CAM_DIST = isMobile ? 1.18 : 1.32; // distance from camera — fills the viewport
 const EXHIBIT_FOCUS_FILL = 0.94;
-// Bottom band a focused view must stay clear of: the #focus-escape-hint pill sits 28px
-// off the bottom and is ~36px tall (index.html), plus breathing room. Reserved top AND
+// Bottom band a focused view must stay clear of: the #guide-bar sits 20px
+// off the bottom and is ~55px tall (index.html), plus breathing room. Reserved top AND
 // bottom so the piece stays centred on the reticle — fitting into 94% of the height
 // alone put every focused panel under the pill (and, at 16:9, against the frame edge).
-const EXHIBIT_FOCUS_HUD_PX = 74;
+const EXHIBIT_FOCUS_HUD_PX = 92;
 let _focusVFill = EXHIBIT_FOCUS_FILL;   // vertical fill after the HUD reserve; set on resize
 function _updateFocusVFill() {
   _focusVFill = Math.min(EXHIBIT_FOCUS_FILL, 1 - (EXHIBIT_FOCUS_HUD_PX * 2) / window.innerHeight);
@@ -1053,20 +1046,13 @@ const CRATE_DIST         = 3.2;   // distance in front of player an exhibition o
 //  INPUT
 // ══════════════════════════════════════════
 const keys = {};
-const keyUIMap = { KeyW:'key-w', KeyA:'key-a', KeyS:'key-s', KeyD:'key-d', ArrowLeft:'key-left', ArrowRight:'key-right', Space:'key-space' };
-// Cache the on-screen key-cap elements once instead of re-querying the DOM on every keydown/keyup
-// — OS auto-repeat can fire keydown dozens of times/sec while a key is held.
-const keyUIEl = {};
-for (const k in keyUIMap) keyUIEl[k] = document.getElementById(keyUIMap[k]);
 document.addEventListener('keydown', e => {
   if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'ArrowDown') e.preventDefault();
-  if (!isMobile && e.code === 'Escape' && activeExhibit) e.preventDefault();
+  if (e.code === 'Escape' && activeExhibit) e.preventDefault();
   keys[e.code] = true;
-  keyUIEl[e.code]?.classList.add('active');
 });
 document.addEventListener('keyup', e => {
   keys[e.code] = false;
-  keyUIEl[e.code]?.classList.remove('active');
 });
 
 let yaw = 0;
@@ -1202,9 +1188,8 @@ function _tutDismiss() {
     _tutOverlay.style.display = 'none';
     _tutOverlay.classList.remove('tut-top');
   }, 550);
-  document.getElementById('key-space')?.classList.remove('tut-highlight');
   _tutGuideDot.classList.remove('visible');
-  tutStage = 5;
+  tutStage = 5; document.body.classList.remove('tut-early');
   // Free the preview renderer and all scene resources
   if (_tutPreview) {
     _tutPreview.scene.traverse(obj => {
@@ -1227,54 +1212,28 @@ function _tutDismiss() {
 }
 
 function _tutShow(stage) {
-  tutStage = stage;
+  tutStage = stage; document.body.classList.toggle('tut-early', stage < 3);   // one instruction at a time: the walking guide joins in once its keys have been learnt
   _tutStep.textContent = `Step ${stage + 1} of 5`;
-  document.getElementById('key-space')?.classList.remove('tut-highlight');
   _tutGuideDot.classList.remove('visible');
   _tutOverlay.classList.remove('tut-top');
 
   const _gdotBall = _tutGuideDot.querySelector('.tut-gdot-ball');
   // Force reflow so removing+re-adding 'visible' actually restarts child animations
   void _tutGuideDot.offsetWidth;
+  // On desktop the keys are drawn as keys, and work when clicked: testers clicked them instead of reaching for the keyboard
+  const draw = (html, code) => { _tutHint.innerHTML = isMobile ? '' : `<span class="tut-keys">${html}</span>`; _tutHint.querySelector(`[data-code=${code}]`)?.classList.add('hint-pulse'); };
   if (stage === 0) {
-    _tutMsg.textContent = isMobile ? 'Swipe the orb right to rotate your view' : 'Press the → arrow key on your keyboard to rotate your view';
-    // Desktop: show the ← / → arrow keys as physical keycaps (the one to press pulses, the other is
-    // dimmed) with an "on your keyboard" caption — testers were trying to click the on-screen hint
-    // instead of reaching for the keyboard, so make it unmistakably a key press, like the WASD step.
-    _tutHint.innerHTML = isMobile
-      ? `<div style="display:flex;align-items:center;gap:10px;color:rgba(255,200,100,0.8)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="22" height="22"><path d="M15 10l4.553-2.069A1 1 0 0121 8.87v6.258a1 1 0 01-1.447.894L15 14"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M5 12h14M14 7l5 5-5 5"/></svg>
-        </div>`
-      : `<div style="display:flex;flex-direction:column;align-items:center;gap:9px;color:rgba(255,200,100,0.8)">
-          <div style="display:flex;gap:6px">
-            <div class="tut-k" style="width:34px;height:34px;font-size:15px;opacity:0.35">←</div>
-            <div class="tut-k" style="width:34px;height:34px;font-size:15px;animation:tut-pulse 1.3s ease-in-out infinite">→</div>
-          </div>
-          <div style="font-size:10px;letter-spacing:0.18em;text-transform:uppercase;color:rgba(255,200,100,0.55)">on your keyboard</div>
-        </div>`;
+    _tutMsg.textContent = isMobile ? 'Swipe right to look around' : 'Press the right arrow key to look right';
+    draw(caps('← →'), 'ArrowRight');
     if (isMobile) { _gdotBall.classList.remove('swipe-left'); void _tutGuideDot.offsetWidth; _tutGuideDot.classList.add('visible'); }
   } else if (stage === 1) {
-    _tutMsg.textContent = isMobile ? 'Now swipe left to rotate the other way' : 'Now press the ← arrow key to rotate the other way';
-    _tutHint.innerHTML = isMobile
-      ? `<div style="display:flex;align-items:center;gap:10px;color:rgba(255,200,100,0.8)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M19 12H5M10 17l-5-5 5-5"/></svg>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="22" height="22"><path d="M15 10l4.553-2.069A1 1 0 0121 8.87v6.258a1 1 0 01-1.447.894L15 14"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg>
-        </div>`
-      : `<div style="display:flex;flex-direction:column;align-items:center;gap:9px;color:rgba(255,200,100,0.8)">
-          <div style="display:flex;gap:6px">
-            <div class="tut-k" style="width:34px;height:34px;font-size:15px;animation:tut-pulse 1.3s ease-in-out infinite">←</div>
-            <div class="tut-k" style="width:34px;height:34px;font-size:15px;opacity:0.35">→</div>
-          </div>
-          <div style="font-size:10px;letter-spacing:0.18em;text-transform:uppercase;color:rgba(255,200,100,0.55)">on your keyboard</div>
-        </div>`;
+    _tutMsg.textContent = isMobile ? 'Now swipe left to look the other way' : 'Now press the left arrow key to look left';
+    draw(caps('← →'), 'ArrowLeft');
     if (isMobile) { _gdotBall.classList.add('swipe-left'); void _tutGuideDot.offsetWidth; _tutGuideDot.classList.add('visible'); }
   } else if (stage === 2) {
-    _tutMsg.textContent = isMobile ? 'Use the joystick to walk' : 'Use WASD to move';
-    if (isMobile) _jZone.classList.add('visible');
-    _tutHint.innerHTML = isMobile
-      ? `<div class="tut-joy"><div class="tut-joy-knob"></div></div>`
-      : `<div class="tut-wasd"><div class="tut-wasd-row"><div class="tut-k">W</div></div><div class="tut-wasd-row"><div class="tut-k">A</div><div class="tut-k">S</div><div class="tut-k">D</div></div></div>`;
+    _tutMsg.textContent = isMobile ? 'Push the round joystick below to walk' : 'Hold W to walk forwards';
+    if (isMobile) { _jZone.classList.add('visible'); _jKnob.classList.add('hint-pulse'); setTimeout(() => _jKnob.classList.remove('hint-pulse'), 9000); }
+    draw(caps('W') + caps('A S D'), 'KeyW');
     // Build the stage-3 preview renderer now, while the player is stationary reading this hint —
     // a second WebGL context + one-time clearcoat shader compile is a free frame here. Left any
     // later, it lands the instant WASD/joystick movement fires stage 3 (see `moving` in animate()),
@@ -1282,7 +1241,7 @@ function _tutShow(stage) {
     // (initially hidden) canvas since #tut-shape-canvas isn't in the DOM until stage 3 stamps it.
     _initTutPreview();
   } else if (stage === 3) {
-    _tutMsg.textContent = 'Move towards the Octahedron ahead of you';
+    _tutMsg.textContent = 'Walk up to this glowing shape';
     _tutOverlay.classList.add('tut-top');
     // Normally already built at stage 2 above (idempotent no-op here); called again only as a
     // fallback for any path that could reach stage 3 without passing through stage 2.
@@ -1296,11 +1255,8 @@ function _tutShow(stage) {
     _tutPreviewCanvas.style.cssText = 'border-radius:10px;width:72px;height:72px;';
     _tutHint.appendChild(_tutPreviewCanvas);
   } else if (stage === 4) {
-    _tutMsg.textContent = isMobile ? 'Tap the object to interact' : 'Press Space to interact';
-    _tutHint.innerHTML = isMobile
-      ? ``
-      : `<div class="tut-k" style="width:auto;height:36px;padding:0 12px;font-size:12px;animation:tut-interact-anim 1.3s ease-in-out infinite;box-shadow:0 0 0 0 rgba(255,180,60,0.55),0 0 18px rgba(255,180,60,0.4)">space</div>`;
-    if (!isMobile) document.getElementById('key-space')?.classList.add('tut-highlight');
+    _tutMsg.textContent = isMobile ? 'Tap the shape to open it' : 'Press Space to open it';
+    draw('', 'Space');   // the prompt beside the shape shows the key
     _tutOverlay.classList.add('tut-top');
   }
 }
@@ -1378,8 +1334,8 @@ function _tickTutPreview() {
 // Direct-link shortcut: ?goto=crate skips tutorial and teleports to the vinyl crate
 const _PARAMS = new URLSearchParams(location.search);
 if (_PARAMS.get('goto')) {                       // 'crate', or a mosque id (see mosques/door.js)
-  _tutOverlay.style.opacity = '0';
-  tutStage = 5;
+  _tutOverlay.classList.add('hidden'); if (isMobile) _jZone.classList.add('visible');
+  tutStage = 5; document.body.classList.remove('tut-early');
   _tutGuideDot.classList.remove('visible');
   roomRevealed = true;
   _revealFloaters();            // direct link skips the welcome interaction, so reveal the room now
@@ -1407,7 +1363,7 @@ function _onWelcomeTap() { _dismissWelcome(); }
 
 function _dismissWelcome() {
   if (!_welcomeOpen) return;
-  _welcomeOpen = false;
+  _welcomeOpen = false; document.body.classList.remove('guide-on');
   // Re-arm the DPR governor's settle window (it was paused while the card was open) so it judges
   // fresh post-dismiss frames rather than the residual reveal burst.
   _warmupUntil = performance.now() + 700;
@@ -1427,22 +1383,13 @@ function _dismissWelcome() {
 
 function showWelcomeCard() {
   const _divider = `<canvas id="welcome-floaters-canvas"></canvas>`;
-  _welcomeBody.innerHTML = isMobile
-    ? `<p>You're inside the Yaqeen digital exhibition, commissioned by Skin Deep: a quiet, explorable gallery.</p>
-       <p><b>Swipe</b> across the screen to pan the camera and look around.</p>
-       <p>Drift up to any glowing object or spotlight and <b>tap</b> it to open its exhibit.</p>
-       ${_divider}
-       <p>Inside, <b>swipe</b> to move between pieces and play any media.</p>
-       <p><b>Tap away</b> or drift off to step back into the room.</p>`
-    : `<p>You're inside the Yaqeen digital exhibition, commissioned by Skin Deep: a quiet, explorable gallery.</p>
-       <p>Press the <b>← →</b> arrow keys to pan the camera and look around.</p>
-       <p>Drift up to any glowing object or spotlight, then <b>click</b> it or press <b>Space</b> to open its exhibit.</p>
-       ${_divider}
-       <p>Inside, <b>read the on screen instructions</b> for how to view pieces and play any media.</p>
-       <p>Press <b>Esc</b> or simply drift away to step back into the room.</p>`;
-  _welcomeDismiss.textContent = isMobile ? 'Tap to begin' : 'Click or press Space to begin';
+  const rows = isMobile
+    ? [['@joystick', 'Push the joystick to walk'], ['@drag', 'Swipe to look around'], ['@tap', 'Tap a glowing piece to open it'], ['@back', 'Tap Back to step out again']]
+    : [['W A S D', 'Walk'], ['← →', 'Look around'], ['Space', 'Open a glowing piece'], ['Esc', 'Step back out again']];
+  _welcomeBody.innerHTML = `<p>You’re inside Yaqeen, a digital exhibition commissioned by Skin Deep. Every glowing piece opens something different.</p>${_divider}<dl>${rows.map(([k, t]) => `<dt>${caps(k)}</dt><dd>${t}</dd>`).join('')}</dl>`;
+  _welcomeDismiss.innerHTML = `<span class="g-prompt visible">${isMobile ? prompt('Tap to begin', '') : prompt('Begin')}</span>`;
   _welcomeOverlay.classList.remove('hidden');
-  _welcomeOpen = true;
+  _welcomeOpen = true; document.body.classList.add('guide-on');
   // Attach dismissal listeners after a beat so the same Space/tap that opened the card doesn't
   // immediately close it. The mini-floater divider's GL context is also built here, not on the
   // very next rAF: this same click that opens the card is the one that fires _revealFloaters()
@@ -1722,14 +1669,7 @@ function _showExhibitPanGuide() {
 }
 
 function _showExhibitHint() {
-  _showExhibitGuide();   // fuller dismissable guidance alongside the button pill
-  _elFocusEscapeHint.innerHTML = isMobile
-    ? `<span class="feh-label">tap to focus</span>`
-    : `<span class="feh-key">spc</span><span class="feh-label">focus</span><span class="feh-key">esc</span><span class="feh-label">close</span>`;
-  _elFocusEscapeHint.classList.remove('dim');
-  _elFocusEscapeHint.classList.add('visible');
-  clearTimeout(_focusEscapeTimer);
-  _focusEscapeTimer = setTimeout(() => _elFocusEscapeHint.classList.add('dim'), 7000);
+  bar.show(isMobile ? [['@tap', 'Tap a photo'], _CLOSE] : [['← →', 'Look around'], ['Space', 'See it up close', { main: 1 }], _CLOSE], 'These photos circle around you. Pick one to see it up close.');
   if (exhibitPanelN >= 2) {
     _elExhibitPrev?.classList.add('visible');
     _elExhibitNext?.classList.add('visible');
@@ -1989,7 +1929,6 @@ let _mmFrame   = 0;
 // Cached per-frame DOM state — only touch the DOM when the value actually changes.
 let _promptLastX = -1, _promptLastY = -1;
 let _promptDoor = null;            // the door the prompt is currently written for
-let _keySpaceActive = false;
 
 // ── ADAPTIVE RESOLUTION SCALING ──
 // Resolution is a last resort, not a dial: changing it reallocates the framebuffer, which is itself a
@@ -2063,15 +2002,12 @@ function _applyDPR(force) {
 // (tutorial handles initial guidance)
 
 // Cached DOM references — queried once instead of every frame
-const _elKeySpace    = document.getElementById('key-space');
 const _elPrompt      = document.getElementById('interact-prompt');
 const _elToast       = document.getElementById('toast');
-const _elIprLabel    = document.getElementById('ipr-label');
-const _elIprIcon     = document.getElementById('ipr-icon');
 const _elAimReticle  = document.getElementById('aim-reticle');
 const _elUi               = document.getElementById('ui');
+const _tickWalkGuide = walking(_elUi, WALK);
 const _elMmWrap           = document.getElementById('minimap-wrap');
-const _elFocusEscapeHint  = document.getElementById('focus-escape-hint');
 
 
 
@@ -2080,85 +2016,14 @@ const _elFocusEscapeHint  = document.getElementById('focus-escape-hint');
 
 const _elExhibitPrev = document.getElementById('exhibit-prev');
 const _elExhibitNext = document.getElementById('exhibit-next');
-let   _focusEscapeTimer = null;
 
-function _showFocusEscapeHint() {
-  _elFocusEscapeHint.innerHTML = isMobile
-    ? `<span class="feh-label">tap to return</span>`
-    : `<span class="feh-key">esc</span><span class="feh-label">back</span>`;
-  _elFocusEscapeHint.classList.remove('dim');
-  _elFocusEscapeHint.classList.add('visible');
-  clearTimeout(_focusEscapeTimer);
-  _focusEscapeTimer = setTimeout(() => _elFocusEscapeHint.classList.add('dim'), 6500);
-}
-
+const _BACK = [isMobile ? '@back' : 'Esc', 'Back', { go: 'Esc' }], _CLOSE = [isMobile ? '@close' : 'Esc', 'Close', { go: 'Esc' }];
+function _showFocusEscapeHint() { bar.show([_BACK]); }
 function _showExhibitFocusHints() {
-  _hideExhibitGuide();   // focused on one photo now — the orbit guidance no longer applies
-  // Each chunk is wrapped in .feh-seg so mobile stacks whole segments as centred rows (desktop keeps
-  // them inline, dot-separated — .feh-seg is display:contents there).
-  const seg = inner => `<span class="feh-seg">${inner}</span>`;
-  const sep = `<span class="feh-label feh-sep">&middot;</span>`;
-  if (isMobile) {
-    _elFocusEscapeHint.innerHTML = exhibitPanelN >= 2
-      ? seg(`<span class="feh-label">tap sides to browse</span>`) + sep + seg(`<span class="feh-label">tap to return</span>`)
-      : seg(`<span class="feh-label">tap to return</span>`);
-  } else {
-    const browse = exhibitPanelN >= 2
-      ? seg(`<span style="display:inline-flex;gap:4px"><span class="feh-key">&larr;</span><span class="feh-key">&rarr;</span></span><span class="feh-label">browse</span>`) + sep
-      : '';
-    _elFocusEscapeHint.innerHTML = browse + seg(`<span class="feh-key">esc</span><span class="feh-label">back</span>`);
-  }
-  _elFocusEscapeHint.classList.remove('dim');
-  _elFocusEscapeHint.classList.add('visible');
-  clearTimeout(_focusEscapeTimer);
-  _focusEscapeTimer = setTimeout(() => _elFocusEscapeHint.classList.add('dim'), 7000);
+  bar.show([...(exhibitPanelN >= 2 ? [isMobile ? ['@drag', 'Swipe for more'] : ['← →', 'More photos']] : []), _BACK]);
   _showExhibitFocusNav();
 }
-
-function _hideFocusEscapeHint() {
-  clearTimeout(_focusEscapeTimer);
-  _elFocusEscapeHint.classList.remove('visible', 'dim');
-  _hideExhibitGuide();   // the guide card is part of the same guidance — tear it down together
-}
-
-// ── Dismissable photo-carousel guidance card ─────────────────────────────────
-// Fuller "what is this / how to use it" copy shown ALONGSIDE the open-state button pill,
-// reminding the visitor they can pan around the orbiting photos and focus one to step
-// through the set like a slideshow. Stays until closed (one-time per session).
-const _elExhibitGuide      = document.getElementById('exhibit-guide');
-const _elExhibitGuideBody  = document.getElementById('exhibit-guide-body');
-const _elExhibitGuideClose = document.getElementById('exhibit-guide-close');
-let _exhibitGuideDismissed = false;
-
-function _showExhibitGuide() {
-  if (!_elExhibitGuide || _exhibitGuideDismissed) return;
-  const multi = exhibitPanelN >= 2;
-  if (_elExhibitGuideBody) {
-    if (isMobile) {
-      _elExhibitGuideBody.innerHTML =
-        `These photos orbit around you. <b>Drag to look around</b> them, then <b>tap a photo</b> to focus it` +
-        (multi ? ` and swipe through the rest like a slideshow.` : `.`) +
-        ` Tap away to close.`;
-    } else {
-      _elExhibitGuideBody.innerHTML =
-        `These photos orbit around you. Turn to look around them, then <b>click a photo</b> (or press <span class="feh-key">spc</span>) to focus it` +
-        (multi ? ` and step through the rest like a slideshow with <span class="feh-key">&larr;</span><span class="feh-key">&rarr;</span>.` : `.`) +
-        ` <span class="feh-key">esc</span> closes.`;
-    }
-  }
-  _elExhibitGuide.classList.add('visible');
-}
-
-function _hideExhibitGuide() {
-  if (_elExhibitGuide) _elExhibitGuide.classList.remove('visible');
-}
-
-// Closing the card dismisses it for the session; the button pill stays put.
-if (_elExhibitGuideClose) _elExhibitGuideClose.addEventListener('click', () => {
-  _exhibitGuideDismissed = true;
-  _hideExhibitGuide();
-});
-
+function _hideFocusEscapeHint() { bar.hide(); }
 
 const _exhibitNavFire = (dir, e) => {
   e.preventDefault();
@@ -2211,19 +2076,12 @@ function _tryOpenExhibitLink(clientX, clientY) {
   window.open(h.url, '_blank', 'noopener,noreferrer');
   return true;
 }
-// Shared content for the circular FOCUS prompt (photo panels + crate discs). Desktop mirrors the
-// proximity prompt — a click glyph with "click to focus / or press space", so clicking the aimed
-// panel/disc focuses it just like Space (see the click handler). Mobile keeps the tap-target circle.
-// Set once when the prompt becomes visible (callers guard on the visibility transition).
-function _renderFocusPrompt() {
-  if (isMobile) {
-    _elIprLabel.textContent = 'tap to focus';
-    _elIprIcon.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="rgba(255,210,120,0.95)" stroke-width="1.5" width="28" height="28"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="rgba(255,180,60,0.35)"/></svg>`;
-  } else {
-    _elIprLabel.innerHTML = `<span>click to focus</span><span class="ipr-alt">or press <kbd>space</kbd></span>`;
-    _elIprIcon.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="rgba(255,220,140,0.95)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="26" height="26"><path d="M14 4.1 12 6"/><path d="m5.1 8-2.9-.8"/><path d="m6 12-1.9 2"/><path d="M7.2 2.2 8 5.1"/><path d="M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z"/></svg>`;
-  }
-}
+let _promptHalf = 100;
+function _setPrompt(html) { _elPrompt.innerHTML = html; _promptHalf = Math.ceil(_elPrompt.offsetWidth / 2) + 10; _promptLastX = _promptLastY = -1; }
+// Shared wording for the prompt on photo panels and crate discs. Set once when the prompt becomes visible.
+function _renderFocusPrompt(label = 'See it up close', tap = 'Tap to see it') { _setPrompt(isMobile ? prompt(tap, '') : prompt(label)); }
+// Keeps the prompt whole when the thing it points at is near the edge of the screen
+function _placePrompt(x, y) { _elPrompt.style.left = `clamp(${_promptHalf}px, ${x.toFixed(1)}px, calc(100vw - ${_promptHalf}px))`; _elPrompt.style.top = `max(8em, ${y.toFixed(1)}px)`; }
 // Desktop helper: is an interact/focus prompt on screen right now? When it is, a click acts as a
 // Space press — opening the nearby object, or focusing the aimed panel/disc. (The prompt is only
 // shown when one of those is valid; the loop / the active exhibition then arbitrates, honouring iCD.)
@@ -2282,6 +2140,16 @@ function setWorld(w, back) {
 const _exhibitDefs = [];
 const _exhibitByFloaterRef = new Map();   // floater object -> def
 let activeExhibit = null;
+// "Back to the main hall": Escape peels one layer a press, so keep pressing until nothing is open
+let _homing = 0;
+document.getElementById('hall-back').addEventListener('click', e => {
+  e.currentTarget.blur(); if (_homing) return;
+  const press = () => {
+    if (!activeExhibit) { clearInterval(_homing); _homing = 0; return; }
+    keys['Escape'] = true; setTimeout(() => { keys['Escape'] = false; }, 110);
+  };
+  _homing = setInterval(press, 260); press();
+});
 function registerExhibit(def) {
   const fl = floaters[def.floater];
   if (!fl) { console.warn('registerExhibit: no floater at index', def.floater); return; }
@@ -2407,7 +2275,7 @@ const core = {
   setCD(v) { iCD = v; },
   getCD()  { return iCD; },
   hidePrompt() { _elPrompt.classList.remove('visible'); },
-  renderFocusPrompt: _renderFocusPrompt,
+  renderFocusPrompt: _renderFocusPrompt, placePrompt: _placePrompt,
   // shared focus-mode services (carousel + crate disc focus)
   computeFocusTarget: _computeExhibitFocusTarget,
   syncCamera: _syncCamera,
@@ -2421,7 +2289,7 @@ const core = {
   getYaw: () => yaw,
   getActiveExhibit: () => activeExhibit,
   texLoader: _texLoader,
-  elAimReticle: _elAimReticle, elPrompt: _elPrompt, elIprLabel: _elIprLabel, elIprIcon: _elIprIcon,
+  elAimReticle: _elAimReticle, elPrompt: _elPrompt,
   elMmWrap: _elMmWrap, elUi: _elUi, jZone: _jZone,
 };
 
@@ -2587,6 +2455,7 @@ function animate() {
   // don't, so check them explicitly. _heavyCD counts down like iCD (dt-based, not wall-clock).
   if (moving || keys['ArrowLeft'] || keys['ArrowRight'] || _joy.active || tLookId !== -1) _idleT = 0;
   else _idleT += dt;
+  _tickWalkGuide(dt, _idleT === 0);
   if (_heavyCD > 0) _heavyCD -= dt;
 
   // Orb pulse
@@ -2800,9 +2669,9 @@ function animate() {
     _drainWarmQueue(isMobile ? dt : rawDt, _welcomeOpen);
   }
 
-  // Interact (Space / E) and dismiss (Escape — desktop only)
+  // Interact (Space / E) and dismiss (Escape)
   const eDown = keys['KeyE'] || keys['Space'];
-  const escDown = !isMobile && keys['Escape'];
+  const escDown = keys['Escape'];   // on touch, the Back button in the guide
 
   // Camera — sync early so raycasts and screen projections match the rendered view
   _syncCamera();
@@ -2812,46 +2681,32 @@ function animate() {
   let exhibitCanFocus = exhibitAimedIdx >= 0;
 
   // Proximity prompt — project above the near object (hidden while any exhibition is open)
-  if (near.ref && tutStage >= 3 && iCD <= 0 && !exhibitOpen && !activeExhibit && !_elToast.classList.contains('visible')) {
+  if (near.ref && tutStage >= 3 && !_welcomeOpen && iCD <= 0 && !exhibitOpen && !activeExhibit && !_elToast.classList.contains('visible')) {
     near.ref.mesh.getWorldPosition(_projTmp);
     _projTmp.y += 0.55; // offset just above object
     _projTmp.project(camera);
     const px = ( _projTmp.x * 0.5 + 0.5) * window.innerWidth;
     const py = (-_projTmp.y * 0.5 + 0.5) * window.innerHeight;
     if (Math.abs(px - _promptLastX) > 0.5 || Math.abs(py - _promptLastY) > 0.5) {
-      _elPrompt.style.left = px + 'px';
-      _elPrompt.style.top  = py + 'px';
+      _placePrompt(px, py);
       _promptLastX = px; _promptLastY = py;
     }
     if (!_elPrompt.classList.contains('visible') || _promptDoor) {
-      _promptDoor = null; _elPrompt.classList.remove('door');
+      _promptDoor = null;
       const _seenHere = _isExhibitSeen(_exhibitByFloaterRef.get(near.ref));
-      if (isMobile) {
-        _elIprLabel.textContent = _seenHere ? 'tap to revisit' : 'tap';
-        _elIprIcon.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="rgba(255,210,120,0.95)" stroke-width="1.5" width="28" height="28"><path d="M12 3v2M12 19v2M3 12H1M23 12h-2M18.36 5.64l-1.41 1.41M7.05 16.95l-1.41 1.41M18.36 18.36l-1.41-1.41M7.05 7.05L5.64 5.64"/><circle cx="12" cy="12" r="4" fill="rgba(255,180,60,0.15)"/></svg>`;
-      } else {
-        // Desktop dual interaction: clicking the object (or pressing Space) opens it. Spell both out
-        // — the bare "spc" circle read as a clickable button, so testers clicked it expecting that —
-        // and show a mouse-pointer-click glyph so the click affordance is unmistakable. The hint
-        // lives INSIDE the label so any other prompt's textContent= overwrites it cleanly (no stale).
-        _elIprLabel.innerHTML = `<span>${_seenHere ? 'click to revisit' : 'click to interact'}</span>`
-          + `<span class="ipr-alt">or press <kbd>space</kbd></span>`;
-        _elIprIcon.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="rgba(255,220,140,0.95)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="26" height="26"><path d="M14 4.1 12 6"/><path d="m5.1 8-2.9-.8"/><path d="m6 12-1.9 2"/><path d="M7.2 2.2 8 5.1"/><path d="M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z"/></svg>`;
-      }
+      _setPrompt(isMobile ? prompt(_seenHere ? 'Tap to open again' : 'Tap to open', '') : prompt(_seenHere ? 'Open again' : 'Open'));
       _elPrompt.classList.add('visible');
     }
   } else if (_nearDoor && !near.ref && iCD <= 0 && !exhibitOpen && !activeExhibit && !_welcomeOpen) {
     _projTmp.set(_nearDoor.x, 2.1, _nearDoor.z).project(camera);
     const vis = _projTmp.z < 1 && Math.abs(_projTmp.x) < 0.95;
-    _elPrompt.style.left = (_projTmp.x * 0.5 + 0.5) * window.innerWidth + 'px';
-    _elPrompt.style.top  = (-_projTmp.y * 0.5 + 0.5) * window.innerHeight + 'px';
+    _placePrompt((_projTmp.x * 0.5 + 0.5) * window.innerWidth, (-_projTmp.y * 0.5 + 0.5) * window.innerHeight);
     _promptLastX = _promptLastY = -1;
     if (_promptDoor !== _nearDoor) {
       _promptDoor = _nearDoor;
-      _elIprLabel.innerHTML = `<span>${_nearDoor.label}</span>` + (isMobile ? '<span class="ipr-alt">tap, or walk through</span>' : '<span class="ipr-alt">walk through, or press <kbd>space</kbd></span>');
-      _elIprIcon.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="rgba(255,220,140,0.95)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="26" height="26"><path d="M5 21V11c0-4 4-5.5 7-8 3 2.5 7 4 7 8v10"/><path d="M3 21h18"/></svg>`;
+      _setPrompt(prompt(_nearDoor.label, 'or walk in'));
     }
-    _elPrompt.classList.toggle('visible', vis); _elPrompt.classList.add('door');
+    _elPrompt.classList.toggle('visible', vis);
   } else {
     _elPrompt.classList.remove('visible');
   }
@@ -2865,8 +2720,7 @@ function animate() {
       _panelWp.project(camera);
       const rx = (_panelWp.x * 0.5 + 0.5) * window.innerWidth;
       const ry = (-_panelWp.y * 0.5 + 0.5) * window.innerHeight;
-      _elPrompt.style.left = rx + 'px';
-      _elPrompt.style.top  = (ry - 36) + 'px';
+      _placePrompt(rx, ry - 36);
       // Set content once on the show transition (position keeps updating every frame). Desktop now
       // reads "click to focus / or press space" with a click glyph — clicking the aimed panel focuses
       // it just like Space (see the click handler), matching the proximity prompt.
@@ -2901,13 +2755,11 @@ function animate() {
       _elPrompt.classList.remove('visible');
       iCD = 0.3;
     }
-  // Mobile tap to dismiss when nothing is aimed (desktop uses Escape above)
+  // Mobile tap with no photo aimed: a miss, never a way out (that is the Close button)
   } else if (eDown && !eWas && isMobile && iCD <= 0 &&
     (exhibitPhase === 'open' && !exhibitFocusPhase && !exhibitCanFocus)
   ) {
-    _dismissExhibit();
-    _elPrompt.classList.remove('visible');
-    iCD = 0.3;
+    iCD = 0.15;
   // Focus the panel under the reticle
   } else if (eDown && !eWas && exhibitCanFocus && iCD <= 0) {
     _startExhibitFocus(exhibitAimedIdx);
@@ -2929,7 +2781,7 @@ function animate() {
       _warmer.flush();   // anything still compiling must be complete before it is drawn
       def.open(player.position.x, player.position.z, yaw);
       _warmer.flush();   // …including anything open() had to build on the spot
-      activeExhibit = def;
+      activeExhibit = def; document.body.classList.add('exhibit-open');
       _markExhibitSeen(def);
       iCD = 0.5;
     } else if (!_exhibitByFloaterRef.has(f)) {
@@ -2967,7 +2819,7 @@ function animate() {
     _exhibitCtx.dt = dt; _exhibitCtx.t = t;
     _exhibitCtx.eEdge = eEdge; _exhibitCtx.escEdge = escEdge; _exhibitCtx.iCD = iCD;
     activeExhibit.update?.(_exhibitCtx);
-    if (!activeExhibit.isActive()) activeExhibit = null;
+    if (!activeExhibit.isActive()) { activeExhibit = null; document.body.classList.remove('exhibit-open'); }
   }
   // Once the last unseen exhibit has been opened and then closed, congratulate once.
   if (_completionPending && !activeExhibit) {
@@ -3154,8 +3006,6 @@ function animate() {
     }
   }
 
-  const _wantKeyHint = !!(near.ref && !activeExhibit) || exhibitCanFocus || !!activeExhibit?.wantsHint?.();
-  if (_wantKeyHint !== _keySpaceActive) { _elKeySpace.classList.toggle('active', _wantKeyHint); _keySpaceActive = _wantKeyHint; }
 
   _syncMirror();
   renderer.render(scene, camera);

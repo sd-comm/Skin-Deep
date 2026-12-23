@@ -23,6 +23,7 @@
 // Self-contained — it talks to the rest of the app only through the imported `core`
 // surface and registers itself via core.registerExhibit().
 import { core } from '../core.js';
+import { bar } from '../guide.js';
 
 const {
   THREE, scene, camera, renderer, isMobile, floaters, MAX_ANISO,
@@ -974,7 +975,6 @@ const _elCrtYtPoster = document.getElementById('crt-yt-poster');   // channel th
 const _elCrtYtClose  = document.getElementById('crt-yt-close');
 const _elCrtChPrev   = document.getElementById('crt-ch-prev');
 const _elCrtChNext   = document.getElementById('crt-ch-next');
-const _elCrtChReload = document.getElementById('crt-ch-reload');
 const _elCrtChLabel  = document.getElementById('crt-ch-label');
 const _elCrtKnobPrev = document.getElementById('crt-knob-prev');    // desktop channel dials flanking the screen
 const _elCrtKnobNext = document.getElementById('crt-knob-next');
@@ -1046,7 +1046,7 @@ function _resetCrtFacade(idx) {
 function _crtChannelLabel() {
   if (!_elCrtChLabel) return;
   const pad = x => String(x).padStart(2, '0');
-  _elCrtChLabel.textContent = `CH ${pad(_crtVidIdx + 1)} / ${pad(CRT_VIDEOS.length)}`;
+  _elCrtChLabel.textContent = `Channel ${_crtVidIdx + 1} of ${CRT_VIDEOS.length}`;
 }
 
 // (Re)load a channel URL into the iframe. Crossfade the poster facade out when the player document
@@ -1192,97 +1192,12 @@ function _resetCrtWatch() {
 }
 
 // ── CONTROL HINTS ────────────────────────────────────────────────────────────
-// Reuses the shared focus-escape-hint banner (only one exhibit is open at a time) with
-// CRT-specific copy, mirroring the MPC's hint behaviour (show → auto-dim).
-const _elCrtHint = document.getElementById('focus-escape-hint');
-let _crtHintTimer = null;
-
-// Dismissable guidance card — fuller "what is this / how to use it" copy shown ALONGSIDE the
-// watch-mode button pill, until the visitor closes it (one-time per session).
-const _elCrtGuide      = document.getElementById('crt-guide');
-const _elCrtGuideBody  = document.getElementById('crt-guide-body');
-const _elCrtGuideClose = document.getElementById('crt-guide-close');
-let _crtGuideDismissed = false;
-
-function _setCrtHint(html, dimAfter) {
-  if (!_elCrtHint) return;
-  _elCrtHint.innerHTML = html;
-  _elCrtHint.classList.remove('dim');
-  _elCrtHint.classList.add('visible');
-  clearTimeout(_crtHintTimer);
-  if (dimAfter) _crtHintTimer = setTimeout(() => _elCrtHint.classList.add('dim'), dimAfter);
-}
-
-function _hideCrtHint() {
-  clearTimeout(_crtHintTimer);
-  if (_elCrtHint) _elCrtHint.classList.remove('visible', 'dim');
-  _hideCrtGuide();   // the guide card is part of the same guidance — tear it down together
-}
-
-function _showCrtGuide() {
-  if (!_elCrtGuide || _crtGuideDismissed) return;
-  const multi = CRT_VIDEOS.length > 1;
-  if (_elCrtGuideBody) {
-    // NB: the ↻ reload guidance lives in the bottom hint pill only (see _showCrtWatchHint), NOT in
-    // this card — the card sits behind the centered embed, so any extra line slides under it. The
-    // pill is unobscured and already names ↻ prominently.
-    if (isMobile) {
-      _elCrtGuideBody.innerHTML = multi
-        ? `This television plays a handful of channels. <b>Tap &#9664;&#xFE0E; &#9654;&#xFE0E;</b> (or the dials beside the screen) to change channel, and <b>tap away</b> to switch it off.`
-        : `<b>Tap away</b> from the screen to switch the television off.`;
-    } else {
-      _elCrtGuideBody.innerHTML = multi
-        ? `This television plays a handful of channels. Use the <span class="feh-key">&larr;</span><span class="feh-key">&rarr;</span> arrow keys (or the dials beside the screen) to change channel, and <span class="feh-key">esc</span> to switch it off.`
-        : `Press <span class="feh-key">esc</span> to switch the television off.`;
-    }
-  }
-  _elCrtGuide.classList.add('visible');
-}
-
-function _hideCrtGuide() {
-  if (_elCrtGuide) _elCrtGuide.classList.remove('visible');
-}
-
-// Closing the card dismisses it for the session; the button pill stays put.
-if (_elCrtGuideClose) _elCrtGuideClose.addEventListener('click', () => {
-  _crtGuideDismissed = true;
-  _hideCrtGuide();
-});
-
-// Unit open, not yet watching — how to bring the video up. The "ready" halo around the screen is
-// the affordance, so this discovery prompt stays put (no auto-dim) until the visitor watches or
-// walks away — otherwise it fades after a few seconds and the feature is undiscoverable.
-function _showCrtOpenHint() {
-  _hideCrtGuide();   // back at the cabinet — the watch-mode guidance isn't relevant here
-  _setCrtHint(isMobile
-    ? `<span class="feh-label">tap to watch</span>`
-    : `<span class="feh-key">spc</span><span class="feh-label">watch</span>`,
-    0);
-}
-
-// Modal up — how to change channel (when there's more than one video) and how to close. The
-// on-screen ◀/▶ buttons are always present too; this just surfaces the keyboard/tap shortcuts.
-function _showCrtWatchHint() {
-  // Each chunk is wrapped in .feh-seg so mobile can stack whole segments as centred rows (desktop
-  // keeps them inline, dot-separated — .feh-seg is display:contents there).
-  const seg = inner => `<span class="feh-seg">${inner}</span>`;
-  const sep = `<span class="feh-label feh-sep">&middot;</span>`;
-  // Mobile labels are kept terse ("channel", "tap to close") so the channel + close segments fit
-  // together on one row and the reload segment centres on the row below (2-on-top, 1-underneath).
-  const ch = CRT_VIDEOS.length > 1
-    ? (isMobile
-        ? seg(`<span class="feh-label">&#9664;&#xFE0E; &#9654;&#xFE0E; channel</span>`)
-        : seg(`<span style="display:inline-flex;gap:4px"><span class="feh-key">&larr;</span><span class="feh-key">&rarr;</span></span><span class="feh-label">channel</span>`)) + sep
-    : '';
-  const close = isMobile
-    ? seg(`<span class="feh-label">tap to close</span>`)
-    : seg(`<span class="feh-key">esc</span><span class="feh-label">close</span>`);
-  // ↻ surfaces the reload button (#crt-ch-reload): YouTube occasionally throws a transient "try
-  // again later" error on a clip — a tap on ↻ re-kicks it. Worth naming here so the glyph isn't a mystery.
-  const reload = sep + seg(`<span class="feh-label">&#8635;&#xFE0E; reload if it won&rsquo;t play</span>`);
-  _setCrtHint(ch + close + reload, CRT_VIDEOS.length > 1 ? 11000 : 9000);
-  _showCrtGuide();   // fuller dismissable guidance alongside the button pill
-}
+// The shared bar along the bottom (app/guide.js).
+const _hideCrtHint = () => bar.hide();
+const _crtOut = (label) => [isMobile ? '@back' : 'Esc', label, { go: 'Esc' }];
+const _showCrtOpenHint = () => bar.show([[isMobile ? '@tap' : 'Space', isMobile ? 'Tap to watch' : 'Watch', { main: 1, go: 'Space' }], _crtOut('Close')]);
+// YouTube occasionally throws a transient "try again later" error, hence the reload.
+const _showCrtWatchHint = () => bar.show([...(!isMobile && CRT_VIDEOS.length > 1 ? [['← →', 'Change channel']] : []), _crtOut('Switch off'), ['@reload', 'Not playing? Reload', { go: _reloadCrtChannel }]]);
 
 // Mobile: a tap on the CANVAS while watching either changes channel (if it lands on a visible dial)
 // or closes the modal (anywhere else). Taps on the modal / its ◀/▶/× buttons land on those DOM
@@ -1329,7 +1244,6 @@ function _wireCrtBtn(el, fn) {
 }
 _wireCrtBtn(_elCrtChPrev, () => _changeCrtChannel(-1));
 _wireCrtBtn(_elCrtChNext, () => _changeCrtChannel(1));
-_wireCrtBtn(_elCrtChReload, () => _reloadCrtChannel());
 _wireCrtBtn(_elCrtKnobPrev, () => _changeCrtChannel(-1));   // desktop side dials
 _wireCrtBtn(_elCrtKnobNext, () => _changeCrtChannel(1));
 _wireCrtBtn(_elCrtYtClose, () => _closeCrtWatch());
