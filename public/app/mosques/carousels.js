@@ -1,15 +1,22 @@
-// ══ THE CAROUSEL IN THE FLOCK ══ — the hall's photo carousel, rebuilt in stone: startle the pigeons and frames of
-// carved sandstone and marble come out of the wheeling ring to circle the visitor. Any mosque can have one: give it a
-// flock (pigeons.js), the site's own finishes and a list of photographs, and put the spot it returns in furnish()'s `spots`.
-import { stoneMaterial } from './stone.js';
-import { BAKE_MAX } from './light.js';
+// ══ CAROUSELS ══ — the hall's photo carousel, rebuilt in stone: walk up to a floating star, open it, and frames of carved
+// sandstone and marble come out to circle the visitor. Give a place `birds` and it stands in a flock of pigeons, which takes
+// off and wheels round the frames; leave them out and the frames simply gather. A mosque can have any number of places.
+// Only one is ever open, so they all share one set of frames, which is dressed for whichever place is opened.
+import { S, stoneMaterial } from './stone.js';
+import { BAKE_MAX, LIGHT } from './light.js';
+import { makeShade, outdoors } from './moving-shade.js';
+import { makeFlock } from './pigeons.js';
 import { LIT } from './pigeon-model.js';
 import { makeMarker } from './marker.js';
 const THREE = window.THREE, TAU = Math.PI * 2, { sin, cos, min, max, abs, hypot, exp, PI } = Math, clamp = (v, a, b) => max(a, min(b, v)), ease = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
-const ORBIT_R = 6.2, ORBIT_Y = 2.05, ORBIT_SPD = 0.04;           // the hall's height and pace; wider, so the trailing camera (4.6 m) rides inside
+// How the frames move at a place. Outdoors: the hall's height and pace, but wider, so the trailing camera (4.6 m) rides inside.
+//   r, y      radius, and height over the floor      size   of the frames       from   seconds before the first one shows
+//   roam      how far off the middle the circle may be centred on the visitor   leave  how far they can walk from its centre before it closes
+//   close     0..1: bring the camera this much of the way in to the visitor, where the walls leave no room for a wide circle
+const ORBIT = { r: 6.2, y: 2.05, size: 1, from: 2.0, roam: Infinity, leave: 3.4, close: 0 }, SPIN = 0.04;
 const BOX = [2.9, 2.16], BORDER = 0.205;                        // the largest picture, and the moulding round it
-const IN_AT = 2.0, IN_DUR = 1.15, IN_GAP = 0.09, OUT_DUR = 0.75, FOCUS_DUR = 0.62, FOCUS_D = 2.6, LEAVE = 3.4;
+const IN_DUR = 1.15, IN_GAP = 0.09, OUT_DUR = 0.75, FOCUS_DUR = 0.62, FOCUS_D = 2.6, LOAD = 24, DROP = 34;
 const M = { SAND: 1, MARB: 3, INLAY: 4, RELIEF: 15 };          // finishes, by the ids in tools/mosques/kit.mjs
 
 // ── One frame ── local metres, picture facing +z. aK: finish, tint, occlusion, star lattice (0 none)
@@ -50,9 +57,9 @@ function frameGeometry(w, h, { photo, cell }) {
 function frameMaterial(uniforms, surf, lite) {
   const m = stoneMaterial({ lite, taps: 1, surf }), swap = (a, b) => { if (!m.fragmentShader.includes(a)) console.warn('[bird-carousel] stone.js has changed; not found:', a); m.fragmentShader = m.fragmentShader.replace(a, () => b); };
   m.uniforms = uniforms; m.side = THREE.FrontSide;
-  m.vertexShader = `precision highp float; precision highp int; in vec3 position, normal; in vec2 uv, aG; in vec4 aK; uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform vec3 uEup, uEside, uEdown, SUN_DIR;
+  m.vertexShader = `precision highp float; precision highp int; in vec3 position, normal; in vec2 uv, aG; in vec4 aK; uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform vec3 uEup, uEside, uEdown, uKey; uniform vec2 uLean; uniform float uOpen;
     out vec3 vP, vN, vD, vE; out vec2 vUv, vG; out float vA, vL; flat out float vM, vT;
-    void main() { vec4 p = modelMatrix * vec4(position, 1.0); vP = p.xyz; vN = normalize(mat3(modelMatrix) * normal); vec3 E = (vN.y > 0.0 ? mix(uEside, uEup, vN.y) : mix(uEside, uEdown, -vN.y)) * aK.z; vE = pow(E / ${BAKE_MAX.toFixed(2)}, vec3(1.0 / 3.0)); vD = normalize(vec3(0.0, 0.7, 0.0) + SUN_DIR * 0.5 + vN * 0.4); vA = aK.z; vUv = uv; vG = aG; vM = aK.x; vT = aK.y; vL = aK.w; gl_Position = projectionMatrix * viewMatrix * p; }`;
+    void main() { vec4 p = modelMatrix * vec4(position, 1.0); vP = p.xyz; vN = normalize(mat3(modelMatrix) * normal); vec3 side = uEside * (1.0 + dot(vN.xz, uLean)), E = (vN.y > 0.0 ? mix(side, uEup, vN.y) : mix(side, uEdown, -vN.y)) * aK.z; vE = pow(E / ${BAKE_MAX.toFixed(2)}, vec3(1.0 / 3.0)); vD = normalize(vec3(0.0, 0.7, 0.0) + uKey * 0.5 + vN * 0.4); vA = aK.z * uOpen; vUv = uv; vG = aG; vM = aK.x; vT = aK.y; vL = aK.w; gl_Position = projectionMatrix * viewMatrix * p; }`;
   const lit = LIT(lite ? 1 : 4).replace(/precision highp sampler2DShadow;|uniform sampler2DShadow uShadow, uFlock; uniform mat4 uShadowM, uFlockM;/g, '').replace(/float gateAt[^\n]*\n/, '');
   swap('in vec2 vUv;', `in vec2 vUv, vG; in float vL; uniform float uShow, uLamp; uniform sampler2DShadow uFlock; uniform mat4 uFlockM; ${lit}
     float star(vec2 p) { vec2 q = abs(fract(p) - 0.5); return min(max(q.x, q.y), (q.x + q.y) * 0.70710678) - 0.35355; }                                    // eight-point stars, tip to tip
@@ -75,9 +82,22 @@ const STYLE = `.bc-pill { position: fixed; z-index: 24; transform: translate(-50
   .bc-pill.on { opacity: 1; } .bc-pill kbd { font: inherit; padding: 1px 6px; border: 1px solid rgba(255,235,210,0.3); border-radius: 4px; }
   .bc-words { position: fixed; z-index: 24; left: 50%; top: 18px; transform: translateX(-50%); max-width: 52vw; padding: 7px 18px; border-radius: 16px; background: rgba(12,7,4,0.62); text-align: center; pointer-events: none; color: rgba(255,240,218,0.96); text-shadow: 0 1px 8px rgba(0,0,0,0.75); opacity: 0; transition: opacity 0.4s ease; } .bc-words.on { opacity: 1; } .bc-words b { display: block; font-weight: 400; font-size: 17px; letter-spacing: 0.04em; } .bc-words span { font-size: 13px; opacity: 0.82; } @media (max-width: 700px) { .bc-words { top: auto; bottom: 150px; max-width: 84vw; } .in-world #exhibit-guide { top: 62px; } }`;
 
+// Soft dark on the floor under whatever hovers where no sun casts a shadow: [x, z, yaw, strength], [half-sizes]
+function floorShade({ scene, owned, hideInMirror }, n, y) {
+  const g = new THREE.InstancedBufferGeometry(), a = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4), b = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2); a.setUsage(THREE.DynamicDrawUsage); b.setUsage(THREE.DynamicDrawUsage); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], 3)); g.setIndex([0, 2, 1, 0, 3, 2]); g.setAttribute('iA', a); g.setAttribute('iB', b); g.instanceCount = n;
+  const m = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcAlphaFactor, uniforms: { uY: { value: y + 0.006 } },
+    vertexShader: 'precision highp float; in vec3 position; in vec4 iA; in vec2 iB; uniform float uY; uniform mat4 viewMatrix, projectionMatrix; out vec2 vQ; out float vK; void main() { float s = sin(iA.z), c = cos(iA.z); vec2 q = position.xz * iB; vQ = position.xz; vK = iA.w; gl_Position = vK > 0.0 ? projectionMatrix * viewMatrix * vec4(iA.x + c * q.x + s * q.y, uY, iA.y + c * q.y - s * q.x, 1.0) : vec4(2.0, 2.0, 2.0, 1.0); }',
+    fragmentShader: 'precision highp float; in vec2 vQ; in float vK; out vec4 c; void main() { vec2 q = max(1.0 - vQ * vQ, 0.0); float d = q.x * q.y; c = vec4(0.0, 0.0, 0.0, 1.0 - vK * d * d); }' });
+  const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh); hideInMirror.push(mesh); owned.push(g, m);
+  return { put(i, x, z, yaw, k, hx, hz) { a.setXYZW(i, x, z, yaw, k); b.setXY(i, hx, hz); a.needsUpdate = b.needsUpdate = true; } };
+}
+
 //   atlas { net, star, rose }  cells of the ornament atlas, [u, v, width, height]
-export async function makeCarousel({ scene, owned, lite, hideInMirror }, { flock, photos, surf, atlas, r = 3.8, label = 'walk among the pigeons' }) {
-  const N = photos.length, group = new THREE.Group(), casts = new THREE.Group(); scene.add(group); hideInMirror.push(group); flock.shadows.add(casts);
+//   places [{ name, at: { x, y = 0, z }, photos, r, label, orbit, star, birds, light }]
+//     photos  one entry a frame, see jama-masjid-photos.js      r   how near the prompt appears       orbit  whatever differs from ORBIT
+//     star    { size, glow }         birds  makeFlock's options, or nothing          light  as makeShade takes it; left out, the open sky and sun
+export async function makeCarousels(kit, { site, surf, atlas, places: list }) {
+  const { scene, owned, lite, hideInMirror } = kit, kept = new Map(), share = (k, make) => { if (!kept.has(k)) kept.set(k, make()); return kept.get(k); }, all = { ...kit, site, share };
   // The hall's runtime: input, the shared buttons and hints, photo loading. Absent in the dev viewer, which only looks.
   const core = document.getElementById('world-veil') ? (await import('../core.js')).core : null, $ = (id) => document.getElementById(id), touch = lite || window.matchMedia('(pointer: coarse)').matches;
   const style = document.createElement('style'), pill = document.createElement('div'), words = document.createElement('div'); style.textContent = STYLE; pill.className = 'bc-pill'; words.className = 'bc-words'; if (core) document.body.append(style, pill, words); owned.push({ dispose() { style.remove(); pill.remove(); words.remove(); } });
@@ -85,44 +105,57 @@ export async function makeCarousel({ scene, owned, lite, hideInMirror }, { flock
   const blank = new THREE.DataTexture(new Uint8Array([204, 196, 184, 255]), 1, 1); blank.needsUpdate = true; owned.push(blank);
   let gone = false; owned.push({ dispose() { gone = true; } });
 
-  const frames = photos.map((entry, i) => {
-    const u = { ...flock.uniforms, uShow: { value: 0 }, uNear: { value: 0 }, uLamp: { value: 0 }, uHas: { value: 0 }, tPhoto: { value: blank } }, mat = frameMaterial(u, surf, lite), f = { i, entry, u, node: new THREE.Group(), cast: null, slab: null, w: 0, h: 0, show: 0, near: 0, k: 0, screen: { on: false, x: 0, y: 0, z: 0, ax: 1, az: 0, hw: 1, hh: 1 } }; flock.screens.push(f.screen);
-    const hit = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ visible: false })); hit.userData.i = i; f.hit = hit; f.node.add(hit); group.add(f.node); owned.push(mat, hit.geometry, hit.material); f.node.visible = false;
-    const build = (aspect, photo) => {                          // fit the largest box without stretching
-      let w = BOX[0], h = w / aspect; if (h > BOX[1]) { h = BOX[1]; w = h * aspect; } if (f.slab) { f.node.remove(f.slab); f.slab.geometry.dispose(); casts.remove(f.cast); }
-      const g = frameGeometry(w, h, { photo, cell: atlas }); f.slab = new THREE.Mesh(g, mat); f.slab.frustumCulled = false; f.node.add(f.slab); f.cast = new THREE.Mesh(g, flock.solid); f.cast.matrixAutoUpdate = false; f.cast.visible = false; casts.add(f.cast); f.w = w + BORDER * 2; f.h = h + BORDER * 2; hit.scale.set(f.w, f.h, 1);
-      if (photo) { if (!f.pic) { f.pic = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), photoMaterial(u)); f.pic.position.z = -0.012; f.pic.frustumCulled = false; f.node.add(f.pic); owned.push(f.pic.geometry, f.pic.material); } f.pic.scale.set(w, h, 1); }
-    };
-    owned.push({ dispose() { f.slab.geometry.dispose(); } });
-    build(entry?.aspect || (i % 2 ? 3 / 4 : 4 / 3), !!entry?.image);
-    if (entry?.image && core) { const tex = core.loadPhotoTex(entry.image, (t) => { if (gone) { t.dispose(); t.image?.close?.(); return; } const a = t.image.width / t.image.height; core.initTex(t); u.tPhoto.value = t; u.uHas.value = 1; if (abs(a - (entry.aspect || (i % 2 ? 3 / 4 : 4 / 3))) > 0.005) build(a, true); }); tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.anisotropy = lite ? 2 : 8; owned.push({ dispose() { tex.dispose(); tex.image?.close?.(); } }); }
+  // ── Places ──
+  const places = list.map((q) => {
+    const at = { y: 0, ...q.at }, flock = q.birds ? makeFlock(all, { ...q.birds, at }) : null, shade = flock ? flock.shade : makeShade({ ...kit, S }, q.light || outdoors(LIGHT[site]), q.light ? 0 : lite ? 1024 : 2048);
+    return { name: q.name, at, flock, shade, photos: q.photos, orbit: { ...ORBIT, ...q.orbit }, label: q.label || 'open the exhibition', r: q.r || 3.8, floor: q.light ? floorShade(kit, q.photos.length + 1, at.y) : null, pics: null, marker: makeMarker({ ...all, S }, { at, ...q.star, shade, flock, material: (u) => frameMaterial(u, surf, lite) }) };
+  });
+  const usual = (i) => i % 2 ? 3 / 4 : 4 / 3, shape = (aspect, photo) => {      // the largest that fits the box, without stretching
+    let w = BOX[0], h = w / aspect; if (h > BOX[1]) { h = BOX[1]; w = h * aspect; } return share(`frame ${w.toFixed(3)} ${h.toFixed(3)} ${photo}`, () => { const g = frameGeometry(w, h, { photo, cell: atlas }); g.size = [w, h]; owned.push(g); return g; });
+  };
+  // Photographs come in as the visitor draws near, and go again once they are well away
+  const drop = (P) => { for (const q of P.pics || []) if (q) { q.dead = true; if (q.ready) { q.tex.dispose(); q.tex.image?.close?.(); } } P.pics = null; }; owned.push({ dispose() { places.forEach(drop); } });
+  const fetchPics = (P) => { P.pics = P.photos.map((e, i) => { if (!e?.image) return null; const q = { aspect: e.aspect || usual(i), ready: false, dead: false };
+    q.tex = core.loadPhotoTex(e.image, (t) => { if (gone || q.dead) { t.dispose(); t.image?.close?.(); return; } core.initTex(t); q.ready = true; q.aspect = t.image.width / t.image.height; shape(q.aspect, true); if (now === P) hang(P, frames[i]); }); q.tex.minFilter = THREE.LinearFilter; q.tex.generateMipmaps = false; q.tex.wrapS = q.tex.wrapT = THREE.ClampToEdgeWrapping; q.tex.anisotropy = lite ? 2 : 8; return q; }); };
+
+  // ── Frames ── the one set
+  const group = new THREE.Group(), casts = new THREE.Group(), most = Math.max(...places.map(P => P.photos.length)), pictured = places.some(P => P.photos.some(e => e?.image)); scene.add(group); hideInMirror.push(group);
+  const env = places[0].shade.uniforms, frames = Array.from({ length: most }, (_, i) => {
+    const u = { ...S, uShow: { value: 0 }, uNear: { value: 0 }, uLamp: { value: 0 }, uHas: { value: 0 }, tPhoto: { value: blank } }; for (const k in env) u[k] = { value: env[k].value }; const mat = frameMaterial(u, surf, lite), f = { i, entry: null, u, node: new THREE.Group(), cast: null, slab: null, w: 0, h: 0, near: 0, k: 0, screen: { on: false, x: 0, y: 0, z: 0, ax: 1, az: 0, hw: 1, hh: 1 } };
+    f.hit = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ visible: false })); f.hit.userData.i = i; f.slab = new THREE.Mesh(shape(usual(i), false), mat); f.slab.frustumCulled = false; f.cast = new THREE.Mesh(f.slab.geometry, places[0].shade.solid); f.cast.matrixAutoUpdate = false; f.cast.visible = false; casts.add(f.cast); f.node.add(f.hit, f.slab); f.node.visible = false; group.add(f.node); owned.push(mat, f.hit.geometry, f.hit.material);
+    if (pictured) { f.pic = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), photoMaterial(u)); f.pic.position.z = -0.012; f.pic.frustumCulled = false; f.node.add(f.pic); owned.push(f.pic.geometry, f.pic.material); }
     return f;
   });
+  function hang(P, f) {
+    const e = f.entry = P.photos[f.i], q = P.pics?.[f.i], photo = !!e?.image, g = shape(q?.aspect || e?.aspect || usual(f.i), photo), [w, h] = g.size; f.slab.geometry = f.cast.geometry = g; f.w = w + BORDER * 2; f.h = h + BORDER * 2; f.hit.scale.set(f.w, f.h, 1);
+    if (f.pic) { f.pic.visible = photo; f.pic.scale.set(w, h, 1); } f.u.tPhoto.value = q?.ready ? q.tex : blank; f.u.uHas.value = q?.ready ? 1 : 0;
+  }
+  function dress(P) { now = P; N = P.photos.length; for (const f of frames) { f.k = f.near = 0; if (f.i >= N) continue; hang(P, f); for (const k in P.shade.uniforms) f.u[k].value = P.shade.uniforms[k].value; } P.shade.scene.add(casts); P.flock?.screens.push(...frames.slice(0, N).map(f => f.screen)); }
+  const undress = () => { const s = now.flock?.screens; if (s) for (const f of frames) { f.screen.on = false; const i = s.indexOf(f.screen); if (i >= 0) s.splice(i, 1); } now = null; };
 
   // ── State ──
-  const marker = makeMarker({ scene, owned, lite, hideInMirror }, { flock, uniforms: flock.uniforms, at: flock.at, material: (u) => frameMaterial(u, surf, lite) });
-  let act = null, t = 0, cx = 0, cz = 0, ang = 0, angTo = 0, leaving = false, focus = -1, aimed = -1, warm = 2, guideShut = false;
-  const cam = { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 65, aspect: 1.6 }, v = new THREE.Vector3(), pos = new THREE.Vector3(), look = new THREE.Vector3(), quat = new THREE.Quaternion(), slot = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), ray = new THREE.Raycaster(), eye = new THREE.PerspectiveCamera();
-  const slotAt = (i) => ang - i * TAU / N, open = () => act && !leaving && t > IN_AT + IN_DUR * 0.8;
+  let now = null, N = most, act = null, host = null, t = 0, cx = 0, cz = 0, ang = 0, angTo = 0, leaving = false, focus = -1, aimed = -1, warm = 2, guideShut = false;
+  const cam = { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 65, aspect: 1.6 }, v = new THREE.Vector3(), pos = new THREE.Vector3(), look = new THREE.Vector3(), quat = new THREE.Quaternion(), slot = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), ray = new THREE.Raycaster(), eye = new THREE.PerspectiveCamera(), view = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 0 };
+  const slotAt = (i) => ang - i * TAU / N, open = () => act && !leaving && t > now.orbit.from + IN_DUR * 0.8;
 
   function place(dt, camera) {
-    cam.p.copy(camera.position); cam.q.copy(camera.quaternion); cam.fov = camera.fov; cam.aspect = camera.aspect;
+    cam.p.copy(camera.position); cam.q.copy(camera.quaternion); cam.fov = camera.fov; cam.aspect = camera.aspect; const O = now.orbit, reach = FOCUS_D * (1 - 0.6 * O.close);      // a frame brought close stops short of the visitor's lamp
     ang += (angTo - ang) * (1 - exp(-dt * 5.5));
-    for (const f of frames) {
-      const j = (f.i % 2 ? N - (f.i + 1) / 2 : f.i / 2), to = leaving ? 0 : t > IN_AT + j * IN_GAP ? 1 : 0; f.k = clamp(f.k + (to ? dt / IN_DUR : -dt / OUT_DUR), 0, 1); f.near = clamp(f.near + (focus === f.i ? dt : -dt) / FOCUS_DUR, 0, 1);
-      const on = f.k > 0, sc = f.screen; sc.on = on || (!leaving && t > IN_AT + j * IN_GAP - 1.0); f.node.visible = f.cast.visible = on;      // the birds make way a moment before a frame comes through
-      const k = ease(f.k), s = ease(f.near), a = slotAt(f.i), R = ORBIT_R + (1 - k) * 0.95; f.u.uShow.value = ease(f.k * 1.5); f.u.uNear.value = s;
-      pos.set(cx + sin(a) * R, ORBIT_Y + (1 - k) * 0.55, cz + cos(a) * R); sc.x = pos.x; sc.y = pos.y; sc.z = pos.z; sc.ax = cos(a); sc.az = -sin(a); sc.hw = f.w / 2; sc.hh = f.h / 2; if (!on) continue; slot.setFromAxisAngle(UP, a + PI + (1 - k) * 0.5); let scale = 0.86 + 0.14 * k;
+    for (const f of frames) if (f.i < N) {
+      const j = (f.i % 2 ? N - (f.i + 1) / 2 : f.i / 2), due = O.from + j * IN_GAP, to = !leaving && t > due; f.k = clamp(f.k + (to ? dt / IN_DUR : -dt / OUT_DUR), 0, 1); f.near = clamp(f.near + (focus === f.i ? dt : -dt) / FOCUS_DUR, 0, 1);
+      const on = f.k > 0, sc = f.screen; sc.on = on || (!leaving && t > due - 1.0); f.node.visible = f.cast.visible = on;      // the birds make way a moment before a frame comes through
+      const k = ease(f.k), s = ease(f.near), a = slotAt(f.i), R = O.r + (1 - k) * 0.95 * O.size, y = now.at.y + O.y; f.u.uShow.value = ease(f.k * 1.5); f.u.uNear.value = s; let scale = O.size * (0.86 + 0.14 * k);
+      pos.set(cx + sin(a) * R, y + (1 - k) * 0.55 * O.size, cz + cos(a) * R); sc.x = pos.x; sc.y = pos.y; sc.z = pos.z; sc.ax = cos(a); sc.az = -sin(a); sc.hw = f.w / 2 * O.size; sc.hh = f.h / 2 * O.size; now.floor?.put(f.i, pos.x, pos.z, a, on ? 0.34 * k * (1 - s) : 0, f.w * O.size * 0.72, 0.62); if (!on) continue; slot.setFromAxisAngle(UP, a + PI + (1 - k) * 0.5);
       if (s > 0) {                                              // brought up to the eye, filling the view as in the hall
-        const H = 2 * FOCUS_D * Math.tan(cam.fov * PI / 360), fill = min(0.94, 1 - 148 / window.innerHeight), z = min(H * cam.aspect * 0.94 / f.w, H * fill / f.h, 1.15); v.set(0, 0, -1).applyQuaternion(cam.q); look.copy(cam.p).addScaledVector(v, FOCUS_D); pos.lerp(look, s); slot.slerp(cam.q, s); scale += (z - scale) * s;
+        const H = 2 * reach * Math.tan(cam.fov * PI / 360), fill = min(0.94, 1 - 148 / window.innerHeight), z = min(H * cam.aspect * 0.94 / f.w, H * fill / f.h, 1.15); v.set(0, 0, -1).applyQuaternion(cam.q); look.copy(cam.p).addScaledVector(v, reach); pos.lerp(look, s); slot.slerp(cam.q, s); scale += (z - scale) * s;
       }
       f.node.position.copy(pos); f.node.quaternion.copy(slot); f.node.scale.setScalar(scale); f.node.updateMatrixWorld(); f.cast.matrix.copy(f.node.matrixWorld); f.cast.matrixWorld.copy(f.node.matrixWorld);
     }
   }
 
   // ── Aim ── the frame under the pointer, else the one nearest the middle of the view
-  function under(p) { eye.position.copy(cam.p); eye.quaternion.copy(cam.q); eye.fov = cam.fov; eye.aspect = cam.aspect; eye.updateProjectionMatrix(); eye.updateMatrixWorld(); ray.setFromCamera(p, eye); const h = ray.intersectObjects(frames.filter(f => f.k > 0.8).map(f => f.hit), false); return h.length ? h[0].object.userData.i : -1; }
-  function central() { let best = -1, bd = 1.1; v.set(0, 0, -1).applyQuaternion(cam.q); const yaw = Math.atan2(v.x, v.z); for (const f of frames) { const p = f.node.position; let d = Math.atan2(p.x - cam.p.x, p.z - cam.p.z) - yaw; d = abs(d - TAU * Math.round(d / TAU)); if (d < bd) { bd = d; best = f.i; } } return best; }
+  function under(p) { eye.position.copy(cam.p); eye.quaternion.copy(cam.q); eye.fov = cam.fov; eye.aspect = cam.aspect; eye.updateProjectionMatrix(); eye.updateMatrixWorld(); ray.setFromCamera(p, eye); const h = ray.intersectObjects(frames.filter(f => f.i < N && f.k > 0.8).map(f => f.hit), false); return h.length ? h[0].object.userData.i : -1; }
+  function central() { let best = -1, bd = 1.1; v.set(0, 0, -1).applyQuaternion(cam.q); const yaw = Math.atan2(v.x, v.z); for (const f of frames) if (f.i < N) { const p = f.node.position; let d = Math.atan2(p.x - cam.p.x, p.z - cam.p.z) - yaw; d = abs(d - TAU * Math.round(d / TAU)); if (d < bd) { bd = d; best = f.i; } } return best; }
 
   // ── On screen ── the hall's own hints and buttons
   const hint = $('focus-escape-hint'), guide = $('exhibit-guide'), guideBody = $('exhibit-guide-body'), prev = $('exhibit-prev'), next = $('exhibit-next'), key = (k) => `<span class="feh-key">${k}</span>`, lab = (s) => `<span class="feh-label">${s}</span>`; let dimmer = 0, shown = '';
@@ -136,9 +169,9 @@ export async function makeCarousel({ scene, owned, lite, hideInMirror }, { flock
   }
   const hudOff = () => { hud('off'); pill.classList.remove('on'); };
 
-  function begin(visit) {
+  function begin(P, visit) {
     const ac = new AbortController(), on = { signal: ac.signal }; let cd = 0.4, kl = true, kr = true, sx = 0, sid = -1;
-    t = 0; leaving = false; focus = aimed = -1; cx = visit.p.x; cz = visit.p.z; ang = angTo = visit.yaw; $('world-hint')?.classList.remove('visible'); flock.launch(cx, cz);
+    t = 0; leaving = false; focus = aimed = -1; dress(P); host = visit; { const dx = visit.p.x - P.at.x, dz = visit.p.z - P.at.z, d = hypot(dx, dz), k = d > P.orbit.roam ? P.orbit.roam / d : 1; cx = P.at.x + dx * k; cz = P.at.z + dz * k; } ang = angTo = visit.yaw; $('world-hint')?.classList.remove('visible'); P.flock?.launch(cx, cz);
     const step = (d) => { if (cd > 0 || !open()) return; cd = 0.28; angTo += d * TAU / N; if (focus >= 0) { focus = (focus + d + N) % N; shown = ''; hud('focus'); } };
     const bring = (i) => { if (i < 0 || cd > 0) return; cd = 0.35; focus = i; pill.classList.remove('on'); hud('focus'); }, letGo = () => { focus = -1; cd = 0.35; hud('orbit'); };
     for (const [b, d] of [[prev, -1], [next, 1]]) { b.addEventListener('click', () => step(d), on); b.addEventListener('touchstart', () => step(d), { ...on, passive: true }); }
@@ -146,10 +179,10 @@ export async function makeCarousel({ scene, owned, lite, hideInMirror }, { flock
     const el = core.renderer.domElement; el.addEventListener('touchstart', (e) => { sid = e.changedTouches[0].identifier; sx = e.changedTouches[0].clientX; }, { ...on, passive: true });
     el.addEventListener('touchmove', (e) => { if (focus < 0) return; for (const q of e.changedTouches) if (q.identifier === sid && abs(q.clientX - sx) > 55) { step(q.clientX < sx ? 1 : -1); sx = q.clientX; } }, { ...on, passive: true });
     act = {
-      get holds() { return focus >= 0; },
+      get holds() { return focus >= 0; }, get view() { return P.orbit.close && !leaving ? view : null; },
       frame(dt, now, input) {
-        t += dt; cd -= dt; if (!leaving && focus < 0) angTo += dt * ORBIT_SPD; const k = core.keys, ready = open();
-        if (hypot(visit.p.x - cx, visit.p.z - cz) > LEAVE && !leaving) act.dismiss();
+        t += dt; cd -= dt; if (!leaving && focus < 0) angTo += dt * SPIN; if (P.orbit.close && !leaving) { const c = visit.m.camera; view.pos.set(visit.p.x, P.at.y + 1.0, visit.p.z).lerp(c.position, 1 - P.orbit.close); view.look.set(0, 0, -1).applyQuaternion(c.quaternion).add(view.pos); } const k = core.keys, ready = open();
+        if (hypot(visit.p.x - cx, visit.p.z - cz) > P.orbit.leave && !leaving) act.dismiss();
         if (ready) {
           const L = !!(k.ArrowLeft || k.KeyA), R = !!(k.ArrowRight || k.KeyD); if (focus >= 0) { if (L && !kl) step(-1); if (R && !kr) step(1); } kl = L; kr = R; if (shown !== 'orbit' && shown !== 'focus') hud('orbit');
           if (focus < 0) {
@@ -157,21 +190,24 @@ export async function makeCarousel({ scene, owned, lite, hideInMirror }, { flock
           } else if (cd <= 0 && touch && input.tap) letGo();
           if (focus < 0 && aimed >= 0 && !leaving) { v.copy(frames[aimed].node.position); v.y -= frames[aimed].h / 2 + 0.20; v.project(eye); pill.style.left = clamp((v.x * 0.5 + 0.5) * 100, touch ? 18 : 8, touch ? 82 : 92) + '%'; pill.style.top = clamp((0.5 - v.y * 0.5) * 100, 5, 90) + '%'; pill.classList.toggle('on', v.z < 1); } else pill.classList.remove('on');
         }
-        if (leaving && frames.every(f => f.k <= 0)) { act.end(); return false; }
+        if (leaving && frames.every(f => f.i >= N || f.k <= 0)) { act.end(); return false; }
       },
       close() { if (focus >= 0) letGo(); else act.dismiss(); },
-      dismiss() { if (leaving) return; leaving = true; focus = -1; hudOff(); flock.land(OUT_DUR + 0.15); },
-      end() { hudOff(); ac.abort(); if (core && touch) core.jZone.style.visibility = ''; act = null; },
+      dismiss() { if (leaving) return; leaving = true; focus = -1; hudOff(); P.flock?.land(OUT_DUR + 0.15); },
+      end() { hudOff(); ac.abort(); if (core && touch) core.jZone.style.visibility = ''; for (const f of frames) f.node.visible = f.cast.visible = false; undress(); act = host = null; },
     };
     return act;
   }
 
   return {
-    spot: { x: flock.at.x, z: flock.at.z, r, label, open: begin, frames, flock, state: () => ({ t, focus, aimed, leaving, ang, cx, cz }) },
+    spots: places.map((P) => ({ x: P.at.x, z: P.at.z, r: P.r, label: P.label, open: (visit) => begin(P, visit), name: P.name, frames: frames.slice(0, P.photos.length), flock: P.flock, orbit: P.orbit, floor: P.at.y, state: () => ({ t, focus, aimed, leaving, ang, cx, cz }) })),
     update(dt, camera) {
-      marker.update(dt, !!act, camera);
-      if (warm > 0) { warm--; for (const f of frames) { f.node.visible = f.cast.visible = true; f.u.uShow.value = 0; f.node.position.set(flock.at.x, -3, flock.at.z); f.node.updateMatrixWorld(); } if (!warm) for (const f of frames) f.node.visible = f.cast.visible = false; return; }        // first frames, behind the veil: compile and upload everything
-      if (act) place(dt, camera);
+      if (warm > 0) { warm--; for (const f of frames) { f.node.visible = f.cast.visible = true; f.u.uShow.value = 0; f.node.position.set(places[0].at.x, -3, places[0].at.z); f.node.updateMatrixWorld(); } if (!warm) for (const f of frames) f.node.visible = f.cast.visible = false; else places[0].shade.scene.add(casts); }        // first frames, behind the veil: compile and upload everything
+      else if (act) { place(dt, camera); if (now.orbit.close && host) host.orb.visible = true; }        // the camera is near, not inside: the visitor still sees themself
+      for (const P of places) {
+        P.marker.update(dt, now === P, camera); P.floor?.put(P.photos.length, P.at.x, P.at.z, 0, 0.42 * P.marker.here, 0.85, 0.85); P.flock?.update(dt, camera);
+        if (core && P.photos.some(e => e?.image)) { const d = hypot(camera.position.x - P.at.x, camera.position.z - P.at.z); if (!P.pics && d < LOAD) fetchPics(P); else if (P.pics && d > DROP && now !== P) drop(P); }
+      }
     },
   };
 }

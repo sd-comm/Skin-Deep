@@ -2,7 +2,7 @@
 // same sign is carved: an eight-pointed star, facets of marble and sandstone, lamplight in the seams, a marble ring.
 const THREE = window.THREE, TAU = Math.PI * 2, { sin, cos, min, max, hypot, exp } = Math, ease = (t) => { t = max(0, min(1, t)); return t * t * (3 - 2 * t); };
 const SAND = 1, MARB = 3, SEAM = 2;                             // finishes as in tools/mosques/kit.mjs; SEAM marks the lit channels
-const SIZE = 1.22, Y = 1.95, R0 = 0.52, R1 = 0.398, H = 0.19;                // how high it hovers; the star's points, its hollows (two squares crossed), its depth either way
+const Y = 1.95, R0 = 0.52, R1 = 0.398, H = 0.19;                // how high it hovers over the floor; the star's points, its hollows (two squares crossed), its depth either way
 
 function pack(tris) {                                           // [points, normal, finish, seam] → the attributes frameMaterial reads
   const P = [], N = [], G = [], K = []; for (const [p, n, m, seam, tint] of tris) { const u = p[1].clone().sub(p[0]).normalize(), w = new THREE.Vector3().crossVectors(n, u); for (let i = 1; i < p.length - 1; i++) for (const q of [p[0], p[i], p[i + 1]]) { P.push(q.x, q.y, q.z); N.push(n.x, n.y, n.z); const d = q.clone().sub(p[0]); G.push(d.dot(u) + tint * 3, d.dot(w)); K.push(m, tint, 1, seam); } }
@@ -29,21 +29,26 @@ function ringGeometry(lite) {
   const n = P.length / 3, g = new THREE.BufferGeometry(), F = (q, k) => new THREE.Float32BufferAttribute(q, k), uv = new Float32Array(n * 2), k = new Float32Array(n * 4); for (let i = 0; i < n; i++) { uv[i * 2] = P[i * 3] * 0.6; uv[i * 2 + 1] = P[i * 3 + 1] * 0.6; k.set([MARB, 0.62, 1, 0], i * 4); } g.setAttribute('position', F(P, 3)); g.setAttribute('normal', F(N, 3)); g.setAttribute('uv', F(uv, 2)); g.setAttribute('aG', F(uv, 2)); g.setAttribute('aK', F(k, 4)); g.setIndex(I); return g;
 }
 
-export function makeMarker({ scene, owned, lite, hideInMirror }, { flock, material, uniforms, at }) {
-  const u = { ...uniforms, uShow: { value: 1 }, uLamp: { value: 0 } }, mat = material(u), group = new THREE.Group(), geos = [starGeometry(), ringGeometry(lite)], [star, ring] = geos.map(g => new THREE.Mesh(g, mat)), casts = geos.map(g => { const m = new THREE.Mesh(g, flock.solid); m.matrixAutoUpdate = false; flock.shadows.add(m); return m; });
-  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const c = cv.getContext('2d'), gr = c.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,214,160,0.9)'); gr.addColorStop(0.4, 'rgba(255,186,120,0.34)'); gr.addColorStop(1, 'rgba(255,170,100,0)'); c.fillStyle = gr; c.fillRect(0, 0, 64, 64);
-  const tex = new THREE.CanvasTexture(cv), halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })); halo.scale.setScalar(2.3); halo.renderOrder = 3;
-  group.add(star, ring, halo); scene.add(group); hideInMirror.push(group); owned.push(mat, ...geos, tex, halo.material); ring.rotation.set(1.25, 0, 0.5);
-  const screen = { on: true, x: at.x, y: Y, z: at.z, ax: 1, az: 0, hw: 0.3, hh: 0.4 }; flock.screens.push(screen);
-  let here = 1, t = 0, face = 0;
+//   at { x, y, z }  the floor beneath it      size, glow      shade  from moving-shade.js      flock  birds that should fly round it, if any
+// It casts nothing on the paving: under a sign that never leaves, a shadow reads as a stain.
+//   material(uniforms)  the finish it is carved in     share(key, make)  keeps one copy of what several markers have in common
+export function makeMarker({ scene, owned, lite, hideInMirror, S, share }, { at, size = 1.22, glow = 1, shade, flock, material }) {
+  const own = (g) => { owned.push(g); return g; }, geos = [share('star', () => own(starGeometry())), share('star ring', () => own(ringGeometry(lite)))], u = { ...S, ...shade.uniforms, uShow: { value: 1 }, uLamp: { value: 0 } }, mat = own(material(u)), group = new THREE.Group(), [star, ring] = geos.map(g => new THREE.Mesh(g, mat));
+  const tex = share('halo', () => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const c = cv.getContext('2d'), gr = c.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,214,160,0.9)'); gr.addColorStop(0.4, 'rgba(255,186,120,0.34)'); gr.addColorStop(1, 'rgba(255,170,100,0)'); c.fillStyle = gr; c.fillRect(0, 0, 64, 64); return own(new THREE.CanvasTexture(cv)); });
+  const halo = new THREE.Sprite(own(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }))); halo.scale.setScalar(2.3); halo.renderOrder = 3;
+  group.add(star, ring, halo); scene.add(group); hideInMirror.push(group); ring.rotation.set(1.25, 0, 0.5);
+  const y0 = at.y + Y, screen = { on: true, x: at.x, y: y0, z: at.z, ax: 1, az: 0, hw: 0.3, hh: 0.4 }; flock?.screens.push(screen);
+  let here = 1, t = at.x, face = 0;                             // no two sway in step
   return {
-    group,
-    // away: an exhibition is open; it lifts off with the birds, and settles again as they come down
+    group, get here() { return ease(here); },
+    // away: its exhibition is open; it lifts off with the birds, and settles again as they come down
     update(dt, away, camera) {
-      t += dt; here = max(0, min(1, here + (away ? -dt / 0.8 : dt / 1.7))); const s = ease(here), o = uniforms.uOrb.value, near = max(0, 1 - hypot(o.x - at.x, o.z - at.z) / 9); star.visible = ring.visible = casts[0].visible = casts[1].visible = here > 0; halo.visible = here > 0; screen.on = !away && here > 0.4; if (here <= 0) return;
-      group.position.set(at.x, Y + sin(t * 1.3) * 0.09 + (1 - s) * 2.1, at.z); group.scale.setScalar(SIZE * (0.75 + 0.25 * s)); let d = Math.atan2(camera.position.x - at.x, camera.position.z - at.z) - face; d -= TAU * Math.round(d / TAU); face += d * (1 - exp(-dt * 1.6)); star.rotation.set(0.10 * sin(t * 0.43), face + 0.62 * sin(t * 0.42), t * 0.05);      // sways, but keeps its face to the visitor ring.rotation.y = t * 0.36; ring.rotation.z = 0.5 + t * 0.22;
-      u.uShow.value = ease(here * 1.3); u.uLamp.value = (1.6 + near * 3.2) * (0.92 + 0.08 * sin(t * 1.9)) * s; halo.material.opacity = (0.16 + near * 0.22) * s; screen.y = group.position.y;
-      group.updateMatrixWorld(); casts[0].matrixWorld.copy(star.matrixWorld); casts[1].matrixWorld.copy(ring.matrixWorld);
+      t += dt; here = max(0, min(1, here + (away ? -dt / 0.8 : dt / 1.7))); const s = ease(here), o = S.uOrb.value, near = max(0, 1 - hypot(o.x - at.x, o.z - at.z) / 9); star.visible = ring.visible = halo.visible = here > 0; screen.on = !away && here > 0.4; if (here <= 0) return;
+      group.position.set(at.x, y0 + sin(t * 1.3) * 0.09 + (1 - s) * 2.1, at.z); group.scale.setScalar(size * (0.75 + 0.25 * s));
+      let d = Math.atan2(camera.position.x - at.x, camera.position.z - at.z) - face; d -= TAU * Math.round(d / TAU); face += d * (1 - exp(-dt * 1.6)); star.rotation.set(0.10 * sin(t * 0.43), face + 0.62 * sin(t * 0.42), t * 0.05);      // sways, but keeps its face to the visitor
+      ring.rotation.y = t * 0.36; ring.rotation.z = 0.5 + t * 0.22;
+      const eye = min(1, 0.62 / max(0.1, S.uExposure.value));   // indoors the eye opens up; the lamp in it shouldn't flare
+      u.uShow.value = ease(here * 1.3); u.uLamp.value = (1.6 + near * 3.2) * (0.92 + 0.08 * sin(t * 1.9)) * s * eye * glow; halo.material.opacity = (0.16 * glow + near * 0.22) * s; screen.y = group.position.y;
     },
   };
 }
