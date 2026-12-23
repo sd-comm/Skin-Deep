@@ -239,6 +239,8 @@ the mosque with the `SITE` environment variable (default `jama-masjid`), e.g. `S
 - Headless frame times read 33 ms when the laptop is on battery saver; compare with a blank page before suspecting the scene.
 - **The pigeon carousel** (Jama Masjid court): fill a frame by replacing a `null` in `jama-masjid-photos.js` with `{ image, title, caption }`; the frame takes
   the picture's shape. Another mosque gets one with `makeFlock(kit, {…})`, `makeCarousel(kit, { flock, photos, surf, atlas })` and its `spot` in `spots`.
+- The flock is a large handful on purpose (54 birds, 36 on mobile): several hundred felt like an infestation. In the air they fly as small groups spaced round
+  the circle (`TEAMS`), most of them within the frames' height.
 - Birds only ever move by their own velocity (`fly` in `pigeons.js`, 30 ticks a second, blended on the GPU). Never set a position at a change of mode;
   steer instead, or the bird visibly jumps. `flock.screens` are the upright things they fly round.
 - **To add a mosque:** a model script + site + surfaces file, an entry in `tools/mosques/sites.mjs`, `LIGHT`, `MOSQUES` (`door.js`), and a bay in `DOORS` (`hall.js`).

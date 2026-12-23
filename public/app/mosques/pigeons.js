@@ -19,27 +19,29 @@ export function ambient(L, albedo = [0.34, 0.165, 0.12]) {
 
 //   at { x, z }     middle of the grain            spread [rx, rz]   how far the crowd reaches
 //   bowls [[x, z]]  terracotta water bowls          avoid [[x, z, r]] posts the birds steer round in the air
-//   ring { r0, r1, y }  inner and outer radius, middle height
-export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, { at, spread = [2.5, 1.9], count, bowls = [], avoid = [], ring = { r0: 7.7, r1: 10.4, y: 2.35 } }) {
-  const n = count || (lite ? 190 : 440), rnd = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(4711), gauss = () => sqrt(-2 * Math.log(1 - rnd() * 0.9999)) * cos(rnd() * TAU), F = (k = 1) => new Float32Array(n * k);
+//   ring { r0, r1, y0, y1 }  inner and outer radius, bottom and top
+export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, { at, spread = [1.9, 1.5], count, bowls = [], avoid = [], ring = { r0: 7.75, r1: 9.2, y0: 0.95, y1: 3.65 } }) {
+  const n = count || (lite ? 36 : 54), rnd = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(4711), gauss = () => sqrt(-2 * Math.log(1 - rnd() * 0.9999)) * cos(rnd() * TAU), F = (k = 1) => new Float32Array(n * k);
   const amb = ambient(LIGHT[site]);
 
   // ── State ──
   const px = F(), py = F(), pz = F(), vx = F(), vy = F(), vz = F(), yaw = F(), pitch = F(), bank = F(), open = F(), amp = F(), beat = F(), step = F(), gait = F(), peck = F(), fan = F(), tuck = F(), head = F(), swept = F();
-  const mode = new Uint8Array(n), tm = F(), act = new Uint8Array(n), reps = F(), tx = F(), tz = F(), hx = F(), hz = F(), sp = F(), seed = F(), plume = F(), size = F(), shade = F(), ringR = F(), ringY = F(), ringV = F(), glide = F(), dur = F(), age = F(), wx = F(), wz = F();
+  const mode = new Uint8Array(n), tm = F(), act = new Uint8Array(n), reps = F(), tx = F(), tz = F(), hx = F(), hz = F(), sp = F(), seed = F(), plume = F(), size = F(), shade = F(), ringR = F(), ringY = F(), ringV = F(), lag = F(), team = new Uint8Array(n), glide = F(), dur = F(), age = F(), wx = F(), wz = F();
   const near2 = (x, z, r2, not = -1) => { for (let i = 0; i < n; i++) { const dx = px[i] - x, dz = pz[i] - z; if (i !== not && dx * dx + dz * dz < r2 && py[i] < 0.3) return true; } return false; };
-  // A few thick clusters over the grain, thinning to stragglers
-  const CL = [[0, 0, 1, 1, 0.50], [-1.15, 0.75, 0.52, 0.55, 0.16], [1.2, -0.7, 0.5, 0.5, 0.16], [0.35, 1.25, 0.40, 0.30, 0.06], [0, 0, 2.1, 2.0, 0.12]], spot = (o) => { let q = rnd(), c = CL[0]; for (const k of CL) { c = k; if ((q -= k[4]) < 0) break; } o[0] = at.x + (c[0] + gauss() * c[2] * 0.92) * spread[0]; o[1] = at.z + (c[1] + gauss() * c[3] * 0.92) * spread[1]; }, tmp = [0, 0];
-  px.fill(1e6);
+  // A few loose groups round the grain, and some off on their own
+  const CL = [[0, 0.1, 0.42, 0.40, 0.28], [-1.35, 0.75, 0.34, 0.34, 0.20], [1.30, -0.75, 0.36, 0.34, 0.20], [0.75, 1.35, 0.26, 0.24, 0.12], [0, 0, 1.75, 1.7, 0.20]], spot = (o) => { let q = rnd(), c = CL[0]; for (const k of CL) { c = k; if ((q -= k[4]) < 0) break; } o[0] = at.x + (c[0] + gauss() * c[2] * 0.92) * spread[0]; o[1] = at.z + (c[1] + gauss() * c[3] * 0.92) * spread[1]; }, tmp = [0, 0];
+  px.fill(1e6); const coats = Array.from({ length: n }, (_, i) => { const q = (i + 0.5) / n; return q < 0.44 ? 0 : q < 0.70 ? 1 : q < 0.82 ? 2 : q < 0.91 ? 3 : 4; }); for (let i = n - 1; i > 0; i--) { const j = floor(rnd() * (i + 1)); [coats[i], coats[j]] = [coats[j], coats[i]]; }      // every plumage gets its share, however few they are
   for (let i = 0; i < n; i++) {
-    for (let k = 0, r = 0.27; k < 40; k++, r *= 0.985) { spot(tmp); if (!near2(tmp[0], tmp[1], r * r) && !bowls.some(b => hypot(b[0] - tmp[0], b[1] - tmp[1]) < 0.3)) break; }
-    px[i] = hx[i] = tmp[0]; pz[i] = hz[i] = tmp[1]; yaw[i] = rnd() * TAU; seed[i] = rnd(); size[i] = 0.93 + 0.13 * rnd(); shade[i] = 0.80 + 0.36 * rnd(); { const q = rnd(); plume[i] = q < 0.56 ? 0 : q < 0.83 ? 1 : q < 0.91 ? 2 : q < 0.95 ? 3 : 4; }
-    tm[i] = rnd() * 2; act[i] = rnd() < 0.6 ? 1 : 0; pitch[i] = 0.3; beat[i] = rnd() * TAU; step[i] = rnd() * TAU; const s = rnd(), t = rnd(); ringR[i] = ring.r0 + (ring.r1 - ring.r0) * s * (0.45 + 0.55 * t); ringY[i] = clamp(ring.y + gauss() * 0.85, 0.95, ring.y + 2.2); ringV[i] = 5.7 + 1.5 * rnd(); glide[i] = -rnd() * 3;
+    for (let k = 0, r = 0.36; k < 40; k++, r *= 0.985) { spot(tmp); if (!near2(tmp[0], tmp[1], r * r) && !bowls.some(b => hypot(b[0] - tmp[0], b[1] - tmp[1]) < 0.3)) break; }
+    px[i] = hx[i] = tmp[0]; pz[i] = hz[i] = tmp[1]; yaw[i] = rnd() * TAU; seed[i] = rnd(); size[i] = 0.91 + 0.17 * rnd(); shade[i] = 0.80 + 0.36 * rnd(); plume[i] = coats[i];
+    tm[i] = rnd() * 2; act[i] = rnd() < 0.6 ? 1 : 0; pitch[i] = 0.3; beat[i] = rnd() * TAU; step[i] = rnd() * TAU; ringR[i] = ring.r0 + (ring.r1 - ring.r0) * rnd(); ringY[i] = clamp(gauss(), -2, 2) * 0.24; ringV[i] = 6.0 + 0.5 * rnd(); lag[i] = clamp(gauss(), -2, 2) * 0.15; glide[i] = -rnd() * 3;
   }
 
   let T = 0, aloft = false, cx = at.x, cz = at.z, vsy = 0, ox = 0, oz = 1e3, osp = 0, ovx = 0, ovz = 0, camx = 0, camy = 99, camz = 0, launched = -99, up = 0;
   const screens = [];                                           // upright things hanging in the air to fly round: { on, x, y, z, ax, az (which way it runs), hw, hh }
-  const crowd = new Float32Array(24), slotOf = (th) => ((th / TAU + 1) * 24 | 0) % 24;
+  // Up there they fly in small loose groups strung right round the circle, so no side is empty for long
+  const TEAMS = lite ? 7 : 9, turn = (a) => a - TAU * Math.round(a / TAU), teamY = (g) => ring.y0 + (ring.y1 - ring.y0) * [0.98, 0.45, 0.86][g % 3];      // two in three skim the top of what they circle, where they can be seen over it
+  let lead = 0, led = false;
   const DIR = -1;                                               // everyone wheels the same way round
 
   // Fly towards a wanted velocity; k is how briskly, cap the strongest pull in m/s². fx, fz: extra pull (holding a circle)
@@ -71,7 +73,7 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
       else if (q < 0.60) { act[i] = 1; reps[i] = 1 + floor(rnd() * 5); tm[i] = reps[i] * 0.42; }
       else if (q < 0.80) { const a = yaw[i] + gauss() * 0.9, L = 0.25 + rnd() * 0.8; act[i] = 2; tx[i] = px[i] + sin(a) * L; tz[i] = pz[i] + cos(a) * L; if (near2(tx[i], tz[i], 0.03, i)) { act[i] = 0; } tm[i] = 0.6 + rnd() * 2; sp[i] = 0.20 + rnd() * 0.24; }
       else if (q < 0.835) { act[i] = 3; tm[i] = 1.8 + rnd() * 3; }
-      else if (q < 0.838) { const a = rnd() * TAU, L = 0.7 + rnd() * 1.6; hop(i, px[i] + sin(a) * L, pz[i] + cos(a) * L, 0.6 + rnd() * 0.5); return; }
+      else if (q < 0.845) { const a = rnd() * TAU, L = 0.7 + rnd() * 1.6; hop(i, px[i] + sin(a) * L, pz[i] + cos(a) * L, 0.6 + rnd() * 0.5); return; }
       else { act[i] = 0; tm[i] = 0.4 + rnd() * 2.2; tx[i] = (rnd() - 0.5) * 1.7; }
     }
     let want = 0, nose = 0.36, pk = 0, hd = 0;
@@ -89,8 +91,9 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
 
   function tick() {
     T += TICK;
-    const gather = smooth(0.2, 1.6, T - launched); crowd.fill(0); if (up || aloft) for (let i = 0; i < n; i++) if (mode[i] === RING) crowd[slotOf(atan2(px[i] - cx, pz[i] - cz))]++;
-    let total = 0; for (let k = 0; k < 24; k++) total += crowd[k]; up = 0;
+    const gather = smooth(0.2, 1.6, T - launched);
+    if (aloft && !led && T - launched > 1.5) { let x = 0, y = 0; for (let i = 0; i < n; i++) { const a = atan2(px[i] - cx, pz[i] - cz) - team[i] / TEAMS * TAU; x += cos(a); y += sin(a); } lead = atan2(y, x); led = true; }      // take the groups from wherever the scatter left them
+    lead = turn(lead + DIR * 6.25 / ((ring.r0 + ring.r1) / 2) * TICK); up = 0;
     for (let i = 0; i < n; i++) {
       let m = mode[i]; age[i] += TICK;
       if (m === START) { tm[i] -= TICK; peck[i] *= 0.6; pitch[i] += (0.55 - pitch[i]) * 0.25; vx[i] *= 0.8; vz[i] *= 0.8; px[i] += vx[i] * TICK; pz[i] += vz[i] * TICK; gait[i] *= 0.7; if (tm[i] <= 0) { mode[i] = m = BURST; tm[i] = dur[i]; beat[i] = PI * 0.5 + TAU * floor(beat[i] / TAU); } else continue; }
@@ -100,9 +103,10 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
         tm[i] -= TICK; fly(i, wx[i], 3.0 + 1.7 * seed[i], wz[i], 5.5, 24, 0, 0, 1, 9.2, 0.45); fan[i] += (1 - fan[i]) * 0.35; tuck[i] = min(1, tuck[i] + TICK / 0.5); if (tm[i] <= 0) { mode[i] = RING; age[i] = 0; }
       } else if (m === RING) {
         const dx = px[i] - cx, dz = pz[i] - cz, r = hypot(dx, dz) + 1e-3, ux = dx / r, uz = dz / r, th = atan2(dx, dz), s = seed[i] * TAU, g = min(1, age[i] / 1.1);
-        const R = max(ring.r0 - 0.1, ringR[i] + 0.42 * sin(3 * th - 0.8 * T) + 0.40 * sin(0.7 * T + s * 3)), Y = max(0.8, ringY[i] + 0.42 * sin(2 * th + 0.55 * T) + 0.38 * sin(0.9 * T + s * 5)), b = slotOf(th), gap = total > 40 ? (crowd[(b + 1) % 24] + crowd[(b + 2) % 24] + crowd[(b + 3) % 24] - crowd[(b + 23) % 24] - crowd[(b + 22) % 24] - crowd[(b + 21) % 24]) / (total / 8) : 0, v = ringV[i] * (1 + 0.10 * sin(0.6 * T + s * 7) + clamp(gap * 0.28, -0.28, 0.28)), out = clamp((R - r) * 1.9, -2.6, 5.4), tan = v * (0.35 + 0.65 * g) * smooth(0.5, 5, r);
+        const R = max(ring.r0 - 0.1, ringR[i] + 0.28 * sin(0.37 * T + team[i] * 1.7) + 0.25 * sin(0.7 * T + s * 3)), Y = max(0.8, teamY(team[i]) + ringY[i] + 0.16 * sin(0.41 * T + team[i] * 2.9) + 0.18 * sin(0.9 * T + s * 5)), late = led ? turn(lead + team[i] / TEAMS * TAU + lag[i] + 0.10 * sin(0.23 * T + s * 9) + 0.14 * sin(0.31 * T + team[i] * 2.1) - th) * DIR : 0, v = ringV[i] * (1 + 0.10 * sin(0.6 * T + s * 7) + clamp(late * 0.55, -0.26, 0.34)), out = clamp((R - r) * 1.9, -2.6, 5.4), tan = v * (0.35 + 0.65 * g) * smooth(0.5, 5, r);
         glide[i] += TICK; if (glide[i] > 0.35 + seed[i] * 0.9) glide[i] = -(0.9 + rnd() * 3.2); const coast = glide[i] > 0 && Y - py[i] < 0.5 && gather > 0.9, cen = r > 5 ? -v * v / r * smooth(5, 7.4, r) : 0, shut = r < 7.1 && screens.some(o => o.on), cl = shut ? clamp((4.3 - py[i]) * 4, 0, 5) : clamp((Y - py[i]) * 1.7, -1.9, 3.0);      // caught inside: up and over the top
-        fly(i, ux * out + uz * DIR * tan, cl, uz * out - ux * DIR * tan, 1.6 + 1.7 * g, 21, ux * cen, uz * cen, coast ? 0.03 : clamp(0.50 + cl * 0.16 + (1 - g) * 0.4, 0.4, 1), 6.1 + (1 - g) * 2.4 + max(0, cl) * 0.5, 0.05); fan[i] += (0.10 - fan[i]) * 0.1; tuck[i] = min(1, tuck[i] + TICK / 0.4);
+        let sx = 0, sy = 0, sz = 0; for (let j = 0; j < n; j++) if (j !== i && mode[j] === RING) { const ex = px[i] - px[j], ey = py[i] - py[j], ez = pz[i] - pz[j], q = ex * ex + ey * ey * 1.4 + ez * ez; if (q < 0.64) { const d = sqrt(q) + 0.02, w = (0.8 - d) * 3.2 / d; sx += ex * w; sy += ey * w; sz += ez * w; } }      // elbow room
+        fly(i, ux * out + uz * DIR * tan + sx, cl + sy, uz * out - ux * DIR * tan + sz, 1.6 + 1.7 * g, 21, ux * cen, uz * cen, coast ? 0.03 : clamp(0.50 + cl * 0.16 + (1 - g) * 0.4, 0.4, 1), 6.1 + (1 - g) * 2.4 + max(0, cl) * 0.5, 0.05); fan[i] += (0.10 - fan[i]) * 0.1; tuck[i] = min(1, tuck[i] + TICK / 0.4);
         if (!aloft && (tm[i] -= TICK) <= 0) { mode[i] = LANDING; age[i] = 0; pickHome(i); }
       } else if (m === LANDING) {                               // down in a widening-then-tightening spiral, then stall over the spot
         const dx = hx[i] - px[i], dz = hz[i] - pz[i], d = hypot(dx, dz) + 1e-3, w = 1.25 * smooth(1.2, 6.5, d) * DIR * (age[i] < 5 ? 1 : 0.3), c = cos(w), s = sin(w), v = clamp(d * 1.25 + 0.35, 0.35, 5.6), flare = smooth(2.2, 0.5, d) * smooth(2.2, 0.8, py[i]), yT = d > 0.4 ? min(ringY[i], 0.10 + 0.34 * d) : -0.2;
@@ -124,7 +128,7 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
   const NS = lite ? 1024 : 2048, rt = new THREE.WebGLRenderTarget(NS, NS * 3 / 4, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, format: THREE.RedFormat }); rt.texture.internalFormat = 'R8'; rt.depthTexture = new THREE.DepthTexture(NS, NS * 3 / 4, THREE.UnsignedIntType); owned.push(rt);
   const own = { uMix: { value: 0 }, uFlock: { value: rt.depthTexture }, uFlockM: { value: new THREE.Matrix4() }, uFlockPx: { value: new THREE.Vector2(1 / NS, 4 / 3 / NS) }, uEup: { value: amb.up }, uEside: { value: amb.side }, uEdown: { value: amb.down } }, uniforms = { ...S, ...own };
   const shadows = new THREE.Scene(), depth = pigeonDepth(uniforms), solid = new THREE.ShaderMaterial({ side: THREE.DoubleSide, fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }' }); owned.push(depth, solid); shadows.autoUpdate = false;
-  const caps = lite ? [36, n, n] : [90, n, n], geos = [2, 1, 0].map(pigeonGeometry), LOD = geos.map((g, k) => {
+  const caps = [n, n, n], geos = [2, 1, 0].map(pigeonGeometry), LOD = geos.map((g, k) => {
     const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(caps[k] * FLOATS), FLOATS, 1); buf.setUsage(THREE.DynamicDrawUsage);
     const bind = (q) => { ['iA', 'iB', 'iC', 'iD'].forEach((a, j) => { q.setAttribute(a + '0', new THREE.InterleavedBufferAttribute(buf, 4, j * 4)); q.setAttribute(a + '1', new THREE.InterleavedBufferAttribute(buf, 4, 16 + j * 4)); }); q.setAttribute('iS', new THREE.InterleavedBufferAttribute(buf, 4, 32)); q.instanceCount = 0; owned.push(q); return q; };
     const mat = pigeonMaterial(uniforms, k === 0, lite), mesh = new THREE.Mesh(bind(g), mat); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; owned.push(mat); scene.add(mesh); hideInMirror.push(mesh);      // the pool's ripples show nothing of them
@@ -134,14 +138,14 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
   function pack() {
     for (const l of LOD) l.n = 0;
     for (let i = 0; i < n; i++) {
-      const dx = px[i] - camx, dy = py[i] - camy, dz = pz[i] - camz, d2 = dx * dx + dy * dy + dz * dz, near = lite ? 14 : 42; let k = d2 < near ? 0 : d2 < 130 ? 1 : 2; if (k === 0 && LOD[0].n >= caps[0]) k = 1; const l = LOD[k], o = l.n++ * FLOATS, a = l.buf.array, s = i * 16;
+      const dx = px[i] - camx, dy = py[i] - camy, dz = pz[i] - camz, d2 = dx * dx + dy * dy + dz * dz, near = lite ? 60 : 260; let k = d2 < near ? 0 : d2 < 700 ? 1 : 2; if (k === 0 && LOD[0].n >= caps[0]) k = 1; const l = LOD[k], o = l.n++ * FLOATS, a = l.buf.array, s = i * 16;
       for (let j = 0; j < 16; j++) { a[o + j] = prev[s + j]; a[o + 16 + j] = cur[s + j]; } a[o + 32] = seed[i]; a[o + 33] = plume[i]; a[o + 34] = size[i]; a[o + 35] = shade[i];
     }
     for (const l of LOD) { l.geo.instanceCount = l.shadow.instanceCount = l.n; l.mesh.visible = l.n > 0; l.buf.updateRange.count = l.n * FLOATS; if (l.n) l.buf.needsUpdate = true; }
   }
 
   // ── What lies on the paving ── scattered millet, the birds' moving shadows, the soft dark under each one
-  const PAD = 24, floorGeo = new THREE.PlaneGeometry(PAD * 2, PAD * 2).rotateX(-PI / 2), floorMat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.SrcAlphaFactor, uniforms: { ...uniforms, uAt: { value: new THREE.Vector4(at.x, at.z, spread[0] * 1.75, spread[1] * 1.75) } },
+  const PAD = 24, floorGeo = new THREE.PlaneGeometry(PAD * 2, PAD * 2).rotateX(-PI / 2), floorMat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.SrcAlphaFactor, uniforms: { ...uniforms, uAt: { value: new THREE.Vector4(at.x, at.z, spread[0] * 1.5, spread[1] * 1.5) } },
     vertexShader: 'precision highp float; in vec3 position; uniform mat4 modelMatrix, viewMatrix, projectionMatrix; out vec3 vP; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vP = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
     fragmentShader: `${COMMON} ${LIT(lite ? 1 : 4)} in vec3 vP; uniform vec3 cameraPosition; uniform vec4 uAt; uniform sampler2D uSand; out vec4 c;
       float h1(vec2 p) { p = fract(p * vec2(0.1031, 0.1030) + 0.017); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 5.31 + p.y); }
@@ -174,7 +178,7 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
   // ── The flock's own shadow map ── follows the birds; redrawn every frame because they never hold still
   const sun = new THREE.Vector3(...LIGHT[site].dir), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 90), hold = new THREE.Vector3(), HALF = new THREE.Matrix4().set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1); let bx = at.x, bz = at.z, br = 8, ready = false, parity = 0;
   function drawShadows(dt) {
-    const k = dt ? 1 - exp(-dt * 3) : 1, big = aloft || up > n * 0.1; bx += ((big ? cx : at.x) - bx) * k; bz += ((big ? cz : at.z) - bz) * k; br += ((big ? 11.6 : 8.2) - br) * k;
+    const k = dt ? 1 - exp(-dt * 3) : 1, big = aloft || up > n * 0.1; bx += ((big ? cx : at.x) - bx) * k; bz += ((big ? cz : at.z) - bz) * k; br += ((big ? 11.6 : 6.5) - br) * k;
     if (lite && ready && parity++ & 1) return;
     cam.left = -br; cam.right = br; cam.top = br * 0.75; cam.bottom = -br * 0.75; cam.updateProjectionMatrix(); cam.position.set(bx, 1.6, bz).addScaledVector(sun, 45); cam.lookAt(hold.set(bx, 1.6, bz)); cam.updateMatrixWorld(); own.uFlockM.value.copy(HALF).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
     const old = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.clear(); renderer.render(shadows, cam); renderer.setRenderTarget(old);
@@ -187,8 +191,8 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
     n, uniforms, shadows, solid, ring, at, screens,
     // Everyone up: the fright spreads outward from (x, z), and the ring forms round it
     launch(x, z) {
-      cx = x; cz = z; aloft = true; launched = T;
-      const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => atan2(px[a] - x, pz[a] - z) - atan2(px[b] - x, pz[b] - z)), even = F(); order.forEach((i, k) => { even[i] = k / n * TAU - PI; });      // a crowd scatters into whatever room there is
+      cx = x; cz = z; aloft = true; launched = T; led = false;
+      const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => atan2(px[a] - x, pz[a] - z) - atan2(px[b] - x, pz[b] - z)), even = F(); order.forEach((i, k) => { even[i] = k / n * TAU - PI; team[i] = floor(k / n * TEAMS); });      // a crowd scatters into whatever room there is
       for (let i = 0; i < n; i++) {
         if (mode[i] === RING || mode[i] === BURST) continue; const dx = px[i] - x, dz = pz[i] - z, d = hypot(dx, dz) + 1e-3;
         if (mode[i] === LANDING || py[i] > 0.05) { mode[i] = RING; age[i] = 0.2; continue; }

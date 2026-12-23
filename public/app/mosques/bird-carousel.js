@@ -75,7 +75,7 @@ const STYLE = `.bc-pill { position: fixed; z-index: 24; transform: translate(-50
   .bc-words { position: fixed; z-index: 24; left: 50%; top: 18px; transform: translateX(-50%); max-width: 52vw; padding: 7px 18px; border-radius: 16px; background: rgba(12,7,4,0.62); text-align: center; pointer-events: none; color: rgba(255,240,218,0.96); text-shadow: 0 1px 8px rgba(0,0,0,0.75); opacity: 0; transition: opacity 0.4s ease; } .bc-words.on { opacity: 1; } .bc-words b { display: block; font-weight: 400; font-size: 17px; letter-spacing: 0.04em; } .bc-words span { font-size: 13px; opacity: 0.82; } @media (max-width: 700px) { .bc-words { top: auto; bottom: 150px; max-width: 84vw; } .in-world #exhibit-guide { top: 62px; } }`;
 
 //   atlas { net, star, rose }  cells of the ornament atlas, [u, v, width, height]
-export async function makeCarousel({ scene, owned, lite, hideInMirror }, { flock, photos, surf, atlas, r = 4.8, label = 'walk among the pigeons' }) {
+export async function makeCarousel({ scene, owned, lite, hideInMirror }, { flock, photos, surf, atlas, r = 3.8, label = 'walk among the pigeons' }) {
   const N = photos.length, group = new THREE.Group(), casts = new THREE.Group(); scene.add(group); hideInMirror.push(group); flock.shadows.add(casts);
   // The hall's runtime: input, the shared buttons and hints, photo loading. Absent in the dev viewer, which only looks.
   const core = document.getElementById('world-veil') ? (await import('../core.js')).core : null, $ = (id) => document.getElementById(id), touch = lite || window.matchMedia('(pointer: coarse)').matches;

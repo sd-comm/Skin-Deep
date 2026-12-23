@@ -144,7 +144,7 @@ export const pigeonMaterial = (uniforms, hi, lite) => new THREE.RawShaderMateria
     // Overlapping feather tips: x how far down the feather, y a value per feather
     vec2 scales(vec2 q) { q.x += 0.5 * mod(floor(q.y), 2.0); vec2 c = floor(q), f = fract(q); float r = (f.y - 0.30) + 0.55 * (1.0 - 4.0 * (f.x - 0.5) * (f.x - 0.5)) * 0.6; return vec2(clamp(r, 0.0, 1.0), h1(c)); }
     void main() {
-      vec3 V = cameraPosition - vP; float dist = length(V); V /= dist; if (thin(smoothstep(0.45, 1.05, dist))) discard;
+      vec3 V = cameraPosition - vP; float dist = length(V); V /= dist; if (thin(smoothstep(0.22, 0.42, dist))) discard;
       vec3 N = normalize(vN); int part = int(vU.z + 0.5); bool sheet = part == ${PART.WING} || part == ${PART.TAIL}; float under = 0.0;
       if (sheet) { if (part == ${PART.WING} && vO < 0.5) { if (dot(N, V) < -0.2) N = -N; } else if (dot(N, V) < 0.0) { N = -N; under = 1.0; } } else if (!gl_FrontFacing && dot(N, V) < 0.0) N = -N;
       // Plumage: 0 blue-bar · 1 chequer · 2 dark · 3 red-bar · 4 pied

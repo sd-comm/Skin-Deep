@@ -46,7 +46,7 @@ export const site = {
     for (let i = 0; i < n; i++) { const kite = i % 5 === 0, s = rnd() < .5 ? -1 : 1, flock = i % 3; if (kite) { a.set([(rnd() - .5) * 90, 34 + rnd() * 34, (rnd() - .3) * 90, rnd() * 6.28], i * 4); b.set([s * (0.10 + rnd() * .08), 14 + rnd() * 26, 1.5, 0], i * 4); } else { a.set([[-6, 14, -24][flock] + rnd() * 7, [15, 22, 9][flock] + rnd() * 4, [34, 12, 52][flock] + rnd() * 6, flock * 2 + rnd() * 1.3], i * 4); b.set([[0.42, -0.34, 0.5][flock] * (.95 + .1 * rnd()), [22, 26, 15][flock] + rnd() * 4, 0.62, 0], i * 4); } }
     bg.setAttribute('iA', new THREE.InstancedBufferAttribute(a, 4)); bg.setAttribute('iB', new THREE.InstancedBufferAttribute(b, 4)); bg.instanceCount = n; const bm = birdMaterial(), birds = new THREE.Mesh(bg, bm); birds.frustumCulled = false; scene.add(birds); owned.push(bg, bm);
     // ── The crowd in the court ── where they are fed: open paving short of the tank, just clear of the east gate's shadow
-    const flock = makeFlock({ ...kit, site: 'jama-masjid' }, { at: { x: -2.6, z: 53.4 }, bowls: [[-8.6, 58.3], [-7.3, 58.5], [-6.2, 58.2], [-4.9, 58.6], [-3.5, 58.4], [-2.5, 58.7], [-1.1, 58.5]], avoid: [[-7.8, 38.2, 0.4], [7.8, 38.2, 0.4], [0, 37.5, 1.4]] });
+    const flock = makeFlock({ ...kit, site: 'jama-masjid' }, { at: { x: -2.6, z: 53.4 }, bowls: [[-4.7, 56.5], [-3.4, 56.9], [-1.9, 56.6]], avoid: [[-7.8, 38.2, 0.4], [7.8, 38.2, 0.4], [0, 37.5, 1.4]] });
     const ring = await makeCarousel(kit, { flock, photos: PHOTOS, surf, atlas: { net: cell(3472, 16, 512, 512), star: cell(1232, 16, 240, 240), rose: cell(1776, 16, 480, 480) } });
     return { spots: [ring.spot], update(dt, t, cam) { group.visible = cam.position.z < 45; ring.update(dt, cam); flock.update(dt, cam); } };
   },
