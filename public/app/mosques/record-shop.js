@@ -1,11 +1,12 @@
 // ══ KEDAI BULBUL ══ — the record shop on Bussorah Street: what is alive in it, and the game of picking a record and playing it.
-// The room is baked (tools/mosques/record-shop.mjs). Live here: twenty sleeves in one cubby, a disc, the turntable, a fan.
+// The room is baked (tools/mosques/record-shop.mjs). Live here: fourteen sleeves in one cubby, a disc, the turntable, a fan.
 // One act (see "Spots" in door.js) with three layers: riffle → hand → deck. Escape peels them off one at a time; the music plays on.
 import { S } from './stone.js';
 import { SHOP, PICK, DECK, STAND, BENCH, FAN, toShop, toWorld } from './record-shop-plan.js';
 import { loadImage } from './mosque.js';
 import { RECORDS } from './records.js';
 import { buildDeck, buildDisc, sleeveGeometry, liveMaterial, live, Bin, KIND, armYaw, armRadius, R_OUT, R_IN, PARK, SPINDLE, PIVOT, MAT, ARM_L, SLEEVE } from './technics-1200.js';
+import { makeGuide } from './shop-guide.js';
 import { makeSound, SIDE } from './record-sound.js';
 const at = (f) => new URL('../../mosques/sultan-mosque/records/' + f, import.meta.url).href;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }, ease = (t) => t * t * (3 - 2 * t), TAU = Math.PI * 2, W33 = TAU * (100 / 3) / 60;
@@ -116,12 +117,12 @@ export function furnishShop({ THREE, scene, owned, lite }) {
   function sleeves(dt) { const k = 1 - Math.exp(-dt * 10), rif = act && (act.mode() === 'riffle'), c = rif ? act.cursor() : -99; for (const r of recs) { if (r.where === 'deck') continue; if (r.where === 'hand' && r.tp) { r.mesh.position.lerp(r.tp, k); r.mesh.quaternion.slerp(r.tq, k); continue; } const d = r.i - c, near = Math.exp(-d * d * 3.0), wide = Math.exp(-d * d * .28), a = -.98 * near - .10 * wide * (d < 0 ? 1 : .4), out = .365 * near + .045 * wide, h = SLEEVE / 2; hp0.set(r.rest.x + h - out - Math.cos(a) * h, r.rest.y + .006 * near, r.rest.z + Math.sin(a) * h); dq.setFromAxisAngle(UP, a); if (r.mesh.position.distanceToSquared(hp0) < 1e-8 && Math.abs(r.mesh.quaternion.dot(dq)) > .999999) continue; r.mesh.position.lerp(hp0, k); r.mesh.quaternion.slerp(dq, k); } } const hp0 = new V();
 
   owned.push({ dispose() { gone = true; S.uCovers.value = S.uTitles.value = null; live.uShade.value = null; sound.dispose(); for (const r of recs) r.tex?.dispose(); } });
-  const spot = (x, z, r, label, first) => { const [a, , b] = toWorld(x, 0, z); return { x: a, z: b, r, label, open: (v) => game(v, first), parts }; }, parts = { D, on, tl, recs, sound, deck, play, redraw: () => { dirty = 3; } }, cv = new V(); let warm = 3;
+  const guide = makeGuide({ scene, owned, lite }), spot = (x, z, r, label, first) => { const [a, , b] = toWorld(x, 0, z); return { x: a, z: b, r, label, open: (v) => game(v, first), parts }; }, parts = { D, on, tl, recs, sound, deck, play, guide, redraw: () => { dirty = 3; } }, cv = new V(); let warm = 3;
   return {
     spots: [spot(1.30, PICK.z, 1.2, 'browse the records', 'riffle'), spot(-1.25, DECK.z, 1.05, 'use the turntable', 'deck')],
     update(dt, t, cam) {
       const [x, z] = toShop(cam.position.x, cam.position.z), d = Math.hypot(x, z + 6), near = d < 17 && z < 7; G.visible = near || warm > 0; if (warm > 0) warm--;   // the first frames are drawn behind the veil, so its shaders are ready before anyone arrives
-      timeline(dt); physics(dt, t, near); if (near) sleeves(dt);
+      guide.update(dt, cam, !!act); timeline(dt); physics(dt, t, near); if (near) sleeves(dt);
       if (sound.ctx) { const o = S.uOrb.value, [ox, oz] = o.y > -50 ? toShop(o.x, o.z) : [x, z], sd = Math.hypot(ox + 2.2, oz + 6.7), out = smooth(SHOP.front - .4, SHOP.front + 2.5, oz) + (oz > SHOP.front ? .35 * smooth(1.5, 5, Math.abs(ox)) : 0); cv.set(...toWorld(-2.2, 1.5, -6.7)).applyMatrix4(cam.matrixWorldInverse); sound.hear(act ? 1.2 : sd, clamp(out, 0, 1), clamp(cv.x / (Math.hypot(cv.x, cv.z) + .5), -1, 1), dt); }
     },
   };
