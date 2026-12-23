@@ -4,33 +4,32 @@
 // Thirty times a second each bird is steered (tick): it always moves by its own velocity, whatever it is doing, so no
 // change of mind can make it jump. The GPU blends between the last two ticks and does all the posing (pigeon-model.js).
 import { S, COMMON } from './stone.js';
-import { sky, LIGHT } from './light.js';
+import { LIGHT } from './light.js';
+import { outdoors, makeShade } from './moving-shade.js';
 import { pigeonGeometry, pigeonMaterial, pigeonDepth, LIT, POSE, FLOATS } from './pigeon-model.js';
 const THREE = window.THREE, TICK = 1 / 30, G = 9.81, TAU = Math.PI * 2;
 const { sin, cos, min, max, abs, hypot, atan2, sqrt, floor, exp, PI } = Math, clamp = (v, a, b) => v < a ? a : v > b ? b : v, smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 export const GROUND = 0, START = 1, BURST = 2, RING = 3, LANDING = 4, HOP = 5;
 
-// How much light arrives from the sky and off the sunlit paving, by which way a surface faces
-export function ambient(L, albedo = [0.34, 0.165, 0.12]) {
-  const up = [0, 0, 0], side = [0, 0, 0], c = [0, 0, 0], n = 24, m = 48; for (let j = 0; j < n; j++) for (let i = 0; i < m; i++) { const y = (j + 0.5) / n, r = sqrt(1 - y * y), a = i / m * TAU, w = TAU / (n * m); sky(L, cos(a) * r, y, sin(a) * r, c); for (let k = 0; k < 3; k++) { up[k] += c[k] * y * w; side[k] += c[k] * r / PI * w; } }
-  const down = albedo.map((q, k) => q * (up[k] + L.E[k] * L.dir[1])); { const g = (down[0] + down[1] + down[2]) / 3; for (let k = 0; k < 3; k++) down[k] += (g - down[k]) * 0.45; }      // the eye balances out much of the red
-  return { up: new THREE.Vector3(...up), side: new THREE.Vector3(...side.map((q, k) => q + down[k] * 0.5)), down: new THREE.Vector3(...down) };
-}
-
 //   at { x, z }     middle of the flock            spread [rx, rz]   how far the crowd reaches
 //   bowls [[x, z]]  terracotta water bowls          avoid [[x, z, r]] posts the birds steer round in the air
 //   ring { r0, r1, y0, y1 }  inner and outer radius, bottom and top
-export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, { at, spread = [1.9, 1.5], count, bowls = [], avoid = [], ring = { r0: 7.75, r1: 9.2, y0: 0.95, y1: 3.65 } }) {
-  const n = count || (lite ? 36 : 54), rnd = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(4711), gauss = () => sqrt(-2 * Math.log(1 - rnd() * 0.9999)) * cos(rnd() * TAU), F = (k = 1) => new Float32Array(n * k);
-  const amb = ambient(LIGHT[site]);
+// What gives a flock its own character:
+//   groups [[x, z, rx, rz, share]]  where they gather, in units of `spread`      coats  shares of blue-bar, chequer, dark, red, pied
+//   teams  loose parties the ring is made of        dir  -1 or 1: which way they wheel       seed  of every chance after that
+// share(key, make) keeps one copy of whatever several flocks can use together.
+const GROUPS = [[0, 0.1, 0.42, 0.40, 0.28], [-1.35, 0.75, 0.34, 0.34, 0.20], [1.30, -0.75, 0.36, 0.34, 0.20], [0.75, 1.35, 0.26, 0.24, 0.12], [0, 0, 1.75, 1.7, 0.20]], COATS = [0.44, 0.26, 0.12, 0.09, 0.09];
+export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site, share = (k, make) => make() }, { at, spread = [1.9, 1.5], count, bowls = [], avoid = [], ring = { r0: 7.75, r1: 9.2, y0: 0.95, y1: 3.65 }, groups = GROUPS, coats: mix = COATS, teams, dir = -1, seed: chance = 4711 }) {
+  const n = count || (lite ? 36 : 54), rnd = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(chance), gauss = () => sqrt(-2 * Math.log(1 - rnd() * 0.9999)) * cos(rnd() * TAU), F = (k = 1) => new Float32Array(n * k);
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body); scene.add(root); hideInMirror.push(body);      // the pool's ripples show nothing of them; `root` is ours to hide
 
   // ── State ──
   const px = F(), py = F(), pz = F(), vx = F(), vy = F(), vz = F(), yaw = F(), pitch = F(), bank = F(), open = F(), amp = F(), beat = F(), step = F(), gait = F(), peck = F(), fan = F(), tuck = F(), head = F(), swept = F();
   const mode = new Uint8Array(n), tm = F(), act = new Uint8Array(n), reps = F(), tx = F(), tz = F(), hx = F(), hz = F(), sp = F(), seed = F(), plume = F(), size = F(), shade = F(), ringR = F(), ringY = F(), ringV = F(), lag = F(), team = new Uint8Array(n), glide = F(), dur = F(), age = F(), wx = F(), wz = F();
   const near2 = (x, z, r2, not = -1) => { for (let i = 0; i < n; i++) { const dx = px[i] - x, dz = pz[i] - z; if (i !== not && dx * dx + dz * dz < r2 && py[i] < 0.3) return true; } return false; };
   // A few loose groups round the middle, and some off on their own
-  const CL = [[0, 0.1, 0.42, 0.40, 0.28], [-1.35, 0.75, 0.34, 0.34, 0.20], [1.30, -0.75, 0.36, 0.34, 0.20], [0.75, 1.35, 0.26, 0.24, 0.12], [0, 0, 1.75, 1.7, 0.20]], spot = (o) => { let q = rnd(), c = CL[0]; for (const k of CL) { c = k; if ((q -= k[4]) < 0) break; } o[0] = at.x + (c[0] + gauss() * c[2] * 0.92) * spread[0]; o[1] = at.z + (c[1] + gauss() * c[3] * 0.92) * spread[1]; }, tmp = [0, 0];
-  px.fill(1e6); const coats = Array.from({ length: n }, (_, i) => { const q = (i + 0.5) / n; return q < 0.44 ? 0 : q < 0.70 ? 1 : q < 0.82 ? 2 : q < 0.91 ? 3 : 4; }); for (let i = n - 1; i > 0; i--) { const j = floor(rnd() * (i + 1)); [coats[i], coats[j]] = [coats[j], coats[i]]; }      // every plumage gets its share, however few they are
+  const spot = (o) => { let q = rnd(), c = groups[0]; for (const k of groups) { c = k; if ((q -= k[4]) < 0) break; } o[0] = at.x + (c[0] + gauss() * c[2] * 0.92) * spread[0]; o[1] = at.z + (c[1] + gauss() * c[3] * 0.92) * spread[1]; }, tmp = [0, 0];
+  px.fill(1e6); const coats = Array.from({ length: n }, (_, i) => { let q = (i + 0.5) / n, k = 0; while (k < 4 && (q -= mix[k]) >= 0) k++; return k; }); for (let i = n - 1; i > 0; i--) { const j = floor(rnd() * (i + 1)); [coats[i], coats[j]] = [coats[j], coats[i]]; }      // every plumage gets its share, however few they are
   for (let i = 0; i < n; i++) {
     for (let k = 0, r = 0.36; k < 40; k++, r *= 0.985) { spot(tmp); if (!near2(tmp[0], tmp[1], r * r) && !bowls.some(b => hypot(b[0] - tmp[0], b[1] - tmp[1]) < 0.3)) break; }
     px[i] = hx[i] = tmp[0]; pz[i] = hz[i] = tmp[1]; yaw[i] = rnd() * TAU; seed[i] = rnd(); size[i] = 0.91 + 0.17 * rnd(); shade[i] = 0.80 + 0.36 * rnd(); plume[i] = coats[i];
@@ -40,9 +39,9 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
   let T = 0, aloft = false, cx = at.x, cz = at.z, vsy = 0, ox = 0, oz = 1e3, osp = 0, ovx = 0, ovz = 0, camx = 0, camy = 99, camz = 0, launched = -99, up = 0;
   const screens = [];                                           // upright things hanging in the air to fly round: { on, x, y, z, ax, az (which way it runs), hw, hh }
   // Up there they fly in small loose groups strung right round the circle, so no side is empty for long
-  const TEAMS = lite ? 7 : 9, turn = (a) => a - TAU * Math.round(a / TAU), teamY = (g) => ring.y0 + (ring.y1 - ring.y0) * [0.98, 0.45, 0.86][g % 3];      // two in three skim the top of what they circle, where they can be seen over it
+  const TEAMS = teams || (lite ? 7 : 9), turn = (a) => a - TAU * Math.round(a / TAU), teamY = (g) => ring.y0 + (ring.y1 - ring.y0) * [0.98, 0.45, 0.86][g % 3];      // two in three skim the top of what they circle, where they can be seen over it
   let lead = 0, led = false;
-  const DIR = -1;                                               // everyone wheels the same way round
+  const DIR = dir;                                              // everyone wheels the same way round
 
   // Fly towards a wanted velocity; k is how briskly, cap the strongest pull in m/s². fx, fz: extra pull (holding a circle)
   function fly(i, wvx, wvy, wvz, k, cap, fx, fz, effort, hz_, nose) {
@@ -125,15 +124,14 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
   // ── Drawing ── three levels of detail, each with its own slice of instances rewritten once a tick
   const keyA = F(16), keyB = F(16); let prev = keyA, cur = keyB;
   const snap = (K) => { for (let i = 0, o = 0; i < n; i++, o += 16) { K[o] = px[i]; K[o + 1] = py[i]; K[o + 2] = pz[i]; K[o + 3] = yaw[i]; K[o + 4] = pitch[i]; K[o + 5] = bank[i]; K[o + 6] = open[i]; K[o + 7] = amp[i]; K[o + 8] = beat[i]; K[o + 9] = step[i]; K[o + 10] = gait[i]; K[o + 11] = peck[i]; K[o + 12] = fan[i]; K[o + 13] = tuck[i]; K[o + 14] = head[i]; K[o + 15] = swept[i]; } };
-  const NS = lite ? 1024 : 2048, rt = new THREE.WebGLRenderTarget(NS, NS * 3 / 4, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, format: THREE.RedFormat }); rt.texture.internalFormat = 'R8'; rt.depthTexture = new THREE.DepthTexture(NS, NS * 3 / 4, THREE.UnsignedIntType); owned.push(rt);
-  const own = { uMix: { value: 0 }, uFlock: { value: rt.depthTexture }, uFlockM: { value: new THREE.Matrix4() }, uFlockPx: { value: new THREE.Vector2(1 / NS, 4 / 3 / NS) }, uEup: { value: amb.up }, uEside: { value: amb.side }, uEdown: { value: amb.down } }, uniforms = { ...S, ...own };
-  const shadows = new THREE.Scene(), depth = pigeonDepth(uniforms), solid = new THREE.ShaderMaterial({ side: THREE.DoubleSide, fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }' }); owned.push(depth, solid); shadows.autoUpdate = false;
-  const caps = [n, n, n], geos = [2, 1, 0].map(pigeonGeometry), LOD = geos.map((g, k) => {
+  const moving = makeShade({ renderer, owned, S }, share('outdoors', () => outdoors(LIGHT[site])), lite ? 1024 : 2048), { scene: shadows, solid } = moving, own = { uMix: { value: 0 }, ...moving.uniforms }, uniforms = { ...S, ...own }, depth = pigeonDepth(uniforms); owned.push(depth);
+  const caps = [n, n, n], geos = [2, 1, 0].map(d => share('pigeon' + d, () => { const g = pigeonGeometry(d); owned.push(g); return g; })), LOD = geos.map((g, k) => {
     const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(caps[k] * FLOATS), FLOATS, 1); buf.setUsage(THREE.DynamicDrawUsage);
     const bind = (q) => { ['iA', 'iB', 'iC', 'iD'].forEach((a, j) => { q.setAttribute(a + '0', new THREE.InterleavedBufferAttribute(buf, 4, j * 4)); q.setAttribute(a + '1', new THREE.InterleavedBufferAttribute(buf, 4, 16 + j * 4)); }); q.setAttribute('iS', new THREE.InterleavedBufferAttribute(buf, 4, 32)); q.instanceCount = 0; owned.push(q); return q; };
-    const mat = pigeonMaterial(uniforms, k === 0, lite), mesh = new THREE.Mesh(bind(g), mat); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; owned.push(mat); scene.add(mesh); hideInMirror.push(mesh);      // the pool's ripples show nothing of them
-    const sg = new THREE.InstancedBufferGeometry(), src = geos[!lite && k === 0 ? 1 : 2]; sg.index = src.index; for (const a of ['position', 'normal', 'aP2', 'aN2', 'aU']) sg.setAttribute(a, src.attributes[a]); const sm = new THREE.Mesh(bind(sg), depth); sm.frustumCulled = false; shadows.add(sm);
-    return { buf, mesh, geo: g, shadow: sg, n: 0 };
+    const crowd = (src) => { const q = new THREE.InstancedBufferGeometry(); q.index = src.index; for (const a of ['position', 'normal', 'aP2', 'aN2', 'aU']) q.setAttribute(a, src.attributes[a]); return bind(q); };
+    const mat = pigeonMaterial(uniforms, k === 0, lite), geo = crowd(g), mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; owned.push(mat); body.add(mesh);
+    const sg = crowd(geos[!lite && k === 0 ? 1 : 2]), sm = new THREE.Mesh(sg, depth); sm.frustumCulled = false; shadows.add(sm);
+    return { buf, mesh, geo, shadow: sg, n: 0 };
   });
   function pack() {
     for (const l of LOD) l.n = 0;
@@ -141,22 +139,22 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
       const dx = px[i] - camx, dy = py[i] - camy, dz = pz[i] - camz, d2 = dx * dx + dy * dy + dz * dz, near = lite ? 60 : 260; let k = d2 < near ? 0 : d2 < 700 ? 1 : 2; if (k === 0 && LOD[0].n >= caps[0]) k = 1; const l = LOD[k], o = l.n++ * FLOATS, a = l.buf.array, s = i * 16;
       for (let j = 0; j < 16; j++) { a[o + j] = prev[s + j]; a[o + 16 + j] = cur[s + j]; } a[o + 32] = seed[i]; a[o + 33] = plume[i]; a[o + 34] = size[i]; a[o + 35] = shade[i];
     }
-    for (const l of LOD) { l.geo.instanceCount = l.shadow.instanceCount = l.n; l.mesh.visible = l.n > 0; l.buf.updateRange.count = l.n * FLOATS; if (l.n) l.buf.needsUpdate = true; }
+    for (const l of LOD) { l.geo.instanceCount = l.shadow.instanceCount = l.n; l.mesh.visible = l.n > 0 || !started; l.buf.updateRange.count = l.n * FLOATS; if (l.n) l.buf.needsUpdate = true; }
   }
 
   // ── What lies on the paving ── the birds' moving shadows, the soft dark under each one
-  const PAD = 24, floorGeo = new THREE.PlaneGeometry(PAD * 2, PAD * 2).rotateX(-PI / 2), floorMat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.SrcAlphaFactor, uniforms,
+  const PAD = 16, floorGeo = new THREE.PlaneGeometry(PAD * 2, PAD * 2).rotateX(-PI / 2), floorMat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor, uniforms,
     vertexShader: 'precision highp float; in vec3 position; uniform mat4 modelMatrix, viewMatrix, projectionMatrix; out vec3 vP; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vP = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
     fragmentShader: `${COMMON} ${LIT(lite ? 1 : 4)} in vec3 vP; uniform vec3 cameraPosition; out vec4 c;
       void main() { vec3 up = vec3(0, 1, 0), pave = vec3(0.34, 0.165, 0.12) * 0.3183, E = uEup, lamp = lampE(vP, up); float gate = gateAt(vP), litp = gate * flockAt(vP, up);
-        vec3 a = film(pave * (E + SUN_E * SUN_DIR.y * litp + lamp)), b = film(pave * (E + SUN_E * SUN_DIR.y * gate + lamp)); float dim = dot(a, vec3(0.333)) / max(0.02, dot(b, vec3(0.333))); dim = mix(dim, 1.0, 1.0 - exp(-length(vP - cameraPosition) * uHaze));
-        if (dim > 0.996) discard; c = vec4(0.0, 0.0, 0.0, dim); }` }), floorMesh = new THREE.Mesh(floorGeo, floorMat);
-  floorMesh.position.set(at.x, 0.004, at.z); floorMesh.renderOrder = 1; scene.add(floorMesh); owned.push(floorGeo, floorMat); hideInMirror.push(floorMesh);
+        vec3 a = film(pave * (E + SUN_E * SUN_DIR.y * litp + lamp)), b = film(pave * (E + SUN_E * SUN_DIR.y * gate + lamp)); vec3 dim = mix(a / max(b, vec3(0.02)), vec3(1.0), 1.0 - exp(-length(vP - cameraPosition) * uHaze));
+        if (dim.g > 0.996) discard; c = vec4(dim, 1.0); }` }), floorMesh = new THREE.Mesh(floorGeo, floorMat);
+  floorMesh.position.set(at.x, 0.004, at.z); floorMesh.renderOrder = 1; body.add(floorMesh); owned.push(floorGeo, floorMat);
   const blobGeo = new THREE.InstancedBufferGeometry(); blobGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], 3)); blobGeo.setIndex([0, 2, 1, 0, 3, 2]);
   const blobMat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcAlphaFactor, uniforms: { uMix: own.uMix },
     vertexShader: 'precision highp float; in vec3 position; in vec4 iA0, iA1; uniform float uMix; uniform mat4 viewMatrix, projectionMatrix; out vec2 vQ; out float vK; void main() { vec4 A = mix(iA0, iA1, uMix); float s = sin(A.w), c = cos(A.w), h = A.y; vQ = position.xz; vec2 q = position.xz * vec2(0.085, 0.140) * (1.0 + h * 2.0) + vec2(0.0, -0.012); vK = smoothstep(0.45, 0.0, h); gl_Position = projectionMatrix * viewMatrix * vec4(A.x + c * q.x + s * q.y, 0.006, A.z + c * q.y - s * q.x, 1.0); if (vK <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }',
     fragmentShader: 'precision highp float; in vec2 vQ; in float vK; out vec4 c; void main() { float d = dot(vQ, vQ); if (d > 1.0) discard; c = vec4(0.0, 0.0, 0.0, 1.0 - 0.52 * vK * (1.0 - d) * (1.0 - d)); }' });
-  owned.push(blobMat); const blobs = LOD.slice(0, 2).map(l => { const g = new THREE.InstancedBufferGeometry(); g.index = blobGeo.index; g.setAttribute('position', blobGeo.attributes.position); g.setAttribute('iA0', l.geo.attributes.iA0); g.setAttribute('iA1', l.geo.attributes.iA1); const m = new THREE.Mesh(g, blobMat); m.frustumCulled = false; m.renderOrder = 2; scene.add(m); hideInMirror.push(m); owned.push(g); return m; });
+  owned.push(blobMat); const blobs = LOD.slice(0, 2).map(l => { const g = new THREE.InstancedBufferGeometry(); g.index = blobGeo.index; g.setAttribute('position', blobGeo.attributes.position); g.setAttribute('iA0', l.geo.attributes.iA0); g.setAttribute('iA1', l.geo.attributes.iA1); const m = new THREE.Mesh(g, blobMat); m.frustumCulled = false; m.renderOrder = 2; body.add(m); owned.push(g); return m; });
 
   // Terracotta water bowls, as they stand in a row beside the birds
   if (bowls.length) {
@@ -165,24 +163,22 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
     clay.dispose(); pool.dispose(); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('aK', new THREE.Float32BufferAttribute(K, 3)); g.setIndex(I);
     const mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, side: THREE.DoubleSide, uniforms, vertexShader: 'precision highp float; in vec3 position, normal, aK; uniform mat4 viewMatrix, projectionMatrix; out vec3 vP, vN, vK; void main() { vP = position; vN = normal; vK = aK; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
       fragmentShader: `${COMMON} ${LIT(1)} in vec3 vP, vN, vK; uniform vec3 cameraPosition; uniform sampler2D uSand; out vec4 c; void main() { vec3 V = normalize(cameraPosition - vP), N = normalize(vN); if (dot(N, V) < 0.0) N = -N; float sh = gateAt(vP) * flockAt(vP, N), t = texture(uSand, vP.xz * 1.3 + vP.y * 2.0).r; vec3 a = mix(vec3(0.34, 0.125, 0.062), vec3(0.42, 0.20, 0.115), t - 0.3 + 0.35 * vK.y) * (0.75 + 0.4 * t), col = a * 0.3183 * (skyE(N) * mix(0.55, 1.0, smoothstep(0.0, 0.07, vK.z)) + SUN_E * max(dot(N, SUN_DIR), 0.0) * sh + lampE(vP, N));
-        if (vK.x > 0.5) { N = normalize(vec3(sin(vP.x * 60.0 + uTime * 1.7) * 0.012, 1.0, cos(vP.z * 71.0 - uTime * 1.3) * 0.012)); vec3 R = reflect(-V, N); float f = 0.03 + 0.97 * pow(1.0 - max(dot(N, V), 0.0), 4.6); col = mix(a * 0.18, skyCol(R), f) + SUN_E * 40.0 * pow(max(dot(R, SUN_DIR), 0.0), 1800.0) * sh; }
-        c = vec4(film(haze(col, vP, cameraPosition)), 1.0); }` }), m = new THREE.Mesh(g, mat); g.computeBoundingSphere(); scene.add(m); hideInMirror.push(m); owned.push(g, mat); shadows.add(new THREE.Mesh(g, solid));
+        if (vK.x > 0.5) { N = normalize(vec3(sin(vP.x * 60.0 + uTime * 1.7) * 0.012, 1.0, cos(vP.z * 71.0 - uTime * 1.3) * 0.012)); vec3 R = reflect(-V, N); float f = 0.03 + 0.97 * pow(1.0 - max(dot(N, V), 0.0), 4.6); col = mix(col * 0.62, skyCol(R), f) + SUN_E * 40.0 * pow(max(dot(R, SUN_DIR), 0.0), 1800.0) * sh; }
+        c = vec4(film(haze(col, vP, cameraPosition)), 1.0); }` }), m = new THREE.Mesh(g, mat); g.computeBoundingSphere(); body.add(m); owned.push(g, mat); shadows.add(new THREE.Mesh(g, solid));
   }
 
-  // ── The flock's own shadow map ── follows the birds; redrawn every frame because they never hold still
-  const sun = new THREE.Vector3(...LIGHT[site].dir), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 90), hold = new THREE.Vector3(), HALF = new THREE.Matrix4().set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1); let bx = at.x, bz = at.z, br = 8, ready = false, parity = 0;
-  function drawShadows(dt) {
+  // ── The flock's own shadow map ── follows the birds, and is redrawn because they never hold still
+  let bx = at.x, bz = at.z, br = 8, beatNo = 0;
+  function drawShadows(dt, off) {
     const k = dt ? 1 - exp(-dt * 3) : 1, big = aloft || up > n * 0.1; bx += ((big ? cx : at.x) - bx) * k; bz += ((big ? cz : at.z) - bz) * k; br += ((big ? 11.6 : 6.5) - br) * k;
-    if (lite && ready && parity++ & 1) return;
-    cam.left = -br; cam.right = br; cam.top = br * 0.75; cam.bottom = -br * 0.75; cam.updateProjectionMatrix(); cam.position.set(bx, 1.6, bz).addScaledVector(sun, 45); cam.lookAt(hold.set(bx, 1.6, bz)); cam.updateMatrixWorld(); own.uFlockM.value.copy(HALF).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
-    const old = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.clear(); renderer.render(shadows, cam); renderer.setRenderTarget(old);
-    if (!ready) { ready = true; const gl = renderer.getContext(); renderer.state.bindTexture(gl.TEXTURE_2D, renderer.properties.get(rt.depthTexture).__webglTexture); for (const [a, b] of [[gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, a, b); renderer.state.unbindTexture(); }
+    if (dt && beatNo++ % (off > 24 && !big ? 4 : lite ? 2 : 1)) return;
+    floorMesh.position.x = bx; floorMesh.position.z = bz; floorMesh.scale.setScalar((br + 4.4) / PAD); moving.draw(bx, bz, br);
   }
 
   let acc = 0, started = false;
   for (let i = 0; i < 90; i++) tick(); snap(cur); snap(prev);     // already mid-meal when the visitor arrives
   return {
-    n, uniforms, shadows, solid, ring, at, screens,
+    n, shade: moving, ring, at, screens,
     // Everyone up: the fright spreads outward from (x, z), and the ring forms round it
     launch(x, z) {
       cx = x; cz = z; aloft = true; launched = T; led = false;
@@ -197,12 +193,10 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
     land(wait = 0.8) { if (!aloft) return; aloft = false; for (let i = 0; i < n; i++) { tm[i] = wait + rnd() * (0.6 + 3.4 * rnd()); if (mode[i] === START) settle(i, 0.4); else if (mode[i] === BURST) { mode[i] = RING; age[i] = 0; } } },
     update(dt, camera) {
       const o = S.uOrb.value; if (dt > 0) { const k = 1 - exp(-dt * 12), dx = abs(o.x - ox) < 5 ? (o.x - ox) / dt : 0, dz = abs(o.z - oz) < 5 ? (o.z - oz) / dt : 0; ovx += (dx - ovx) * k; ovz += (dz - ovz) * k; osp = hypot(ovx, ovz); } ox = o.x; oz = o.z; vsy = o.y - 0.55;      // the visitor is wherever their lamp is
-      const p = camera.position; camx = p.x; camy = p.y; camz = p.z; const far = hypot(p.x - at.x, p.z - at.z) > 52 && !up && !aloft;
-      for (const m of blobs) m.visible = !far;
-      blobs.forEach((m, k) => { m.geometry.instanceCount = LOD[k].n; m.visible = m.visible && LOD[k].n > 0; });
-      if (started && far) { own.uMix.value = 1; return; }          // nobody can see a peck from the prayer hall
-      acc = min(acc + dt, TICK * 3); let moved = !started; while (acc >= TICK) { acc -= TICK; [prev, cur] = [cur, prev]; tick(); snap(cur); moved = true; } if (moved) pack(); own.uMix.value = acc / TICK; started = true; drawShadows(dt);
-      if (!lite) LOD[1].mesh.visible = LOD[1].n > 0;
+      const p = camera.position; camx = p.x; camy = p.y; camz = p.z; const off = hypot(p.x - at.x, p.z - at.z), still = started && !up && !aloft, e = camera.matrixWorld.elements;
+      // Nobody can see a peck from the prayer hall, and nobody sees what is behind them: a flock at rest costs nothing then
+      const far = still && off > 52, back = still && -(e[8] * (at.x - p.x) + e[9] * (1 - p.y) + e[10] * (at.z - p.z)) < -13; root.visible = !back && !(far && off > 78); if (far || back) { own.uMix.value = 1; return; }
+      acc = min(acc + dt, TICK * 3); let moved = !started; while (acc >= TICK) { acc -= TICK; [prev, cur] = [cur, prev]; tick(); snap(cur); moved = true; } if (moved) pack(); own.uMix.value = acc / TICK; started = true; blobs.forEach((m, k) => { m.geometry.instanceCount = LOD[k].n; }); drawShadows(dt, off);
     },
     get aloft() { return aloft; }, get flying() { return up; }, get centre() { return [cx, cz]; },
     state: { px, py, pz, vx, vy, vz, mode, yaw, bank, pitch, open }, lod: () => LOD.map(l => l.n), get ticks() { return Math.round(T / TICK); },

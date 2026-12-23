@@ -2,9 +2,8 @@
 // feels, and the moving things — the crystal chandelier under the central dome, and the kites and pigeons.
 import { beadMaterial, birdMaterial } from './stone.js';
 import { surf } from './jama-masjid-surfaces.js';
-import { makeFlock } from './pigeons.js';
-import { makeCarousel } from './bird-carousel.js';
-import { PHOTOS } from './jama-masjid-photos.js';
+import { makeCarousels } from './carousels.js';
+import { COURT, FAR_COURT, PRAYER_HALL } from './jama-masjid-photos.js';
 const at = (f) => new URL('../../mosques/jama-masjid/' + f, import.meta.url).href;
 const cell = (x, y, w, h) => [x / 4096, 1 - (y + h) / 4096, w / 4096, h / 4096];          // tools/mosques/atlas-layout.mjs
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -45,9 +44,17 @@ export const site = {
     const bg = new THREE.InstancedBufferGeometry(), n = lite ? 34 : 70, a = new Float32Array(n * 4), b = new Float32Array(n * 4); bg.setAttribute('position', new THREE.Float32BufferAttribute(V.flat(), 3)); bg.setIndex(I);
     for (let i = 0; i < n; i++) { const kite = i % 5 === 0, s = rnd() < .5 ? -1 : 1, flock = i % 3; if (kite) { a.set([(rnd() - .5) * 90, 34 + rnd() * 34, (rnd() - .3) * 90, rnd() * 6.28], i * 4); b.set([s * (0.10 + rnd() * .08), 14 + rnd() * 26, 1.5, 0], i * 4); } else { a.set([[-6, 14, -24][flock] + rnd() * 7, [15, 22, 9][flock] + rnd() * 4, [34, 12, 52][flock] + rnd() * 6, flock * 2 + rnd() * 1.3], i * 4); b.set([[0.42, -0.34, 0.5][flock] * (.95 + .1 * rnd()), [22, 26, 15][flock] + rnd() * 4, 0.62, 0], i * 4); } }
     bg.setAttribute('iA', new THREE.InstancedBufferAttribute(a, 4)); bg.setAttribute('iB', new THREE.InstancedBufferAttribute(b, 4)); bg.instanceCount = n; const bm = birdMaterial(), birds = new THREE.Mesh(bg, bm); birds.frustumCulled = false; scene.add(birds); owned.push(bg, bm);
-    // ── The crowd in the court ── where they are fed: open paving short of the tank, just clear of the east gate's shadow
-    const flock = makeFlock({ ...kit, site: 'jama-masjid' }, { at: { x: -2.6, z: 53.4 }, bowls: [[-4.7, 56.5], [-3.4, 56.9], [-1.9, 56.6]], avoid: [[-7.8, 38.2, 0.4], [7.8, 38.2, 0.4], [0, 37.5, 1.4]] });
-    const ring = await makeCarousel(kit, { flock, photos: PHOTOS, surf, atlas: { net: cell(3472, 16, 512, 512), star: cell(1232, 16, 240, 240), rose: cell(1776, 16, 480, 480) } });
-    return { spots: [ring.spot], update(dt, t, cam) { group.visible = cam.position.z < 45; ring.update(dt, cam); flock.update(dt, cam); } };
+    // ── Carousels ── two among pigeons in the court, one alone in the prayer hall
+    const rings = await makeCarousels(kit, { site: 'jama-masjid', surf, atlas: { net: cell(3472, 16, 512, 512), star: cell(1232, 16, 240, 240), rose: cell(1776, 16, 480, 480) }, places: [
+      // where they are fed: open paving short of the tank, just clear of the east gate's shadow
+      { name: 'court', photos: COURT, at: { x: -2.6, z: 53.4 }, birds: { bowls: [[-4.7, 56.5], [-3.4, 56.9], [-1.9, 56.6]], avoid: [[-7.8, 38.2, 0.4], [7.8, 38.2, 0.4], [0, 37.5, 1.4]] } },
+      // past the tank on the way to the north steps: a smaller, looser party, strung out in the sun, paler, wheeling the other way
+      { name: 'far court', photos: FAR_COURT, at: { x: 26, z: 21 }, birds: { count: lite ? 28 : 42, seed: 9176, dir: 1, teams: lite ? 6 : 7, coats: [0.30, 0.22, 0.08, 0.16, 0.24], spread: [1.8, 1.6], groups: [[-1.75, 0.95, 0.34, 0.26, 0.24], [-0.85, -0.65, 0.36, 0.24, 0.18], [0.70, -1.00, 0.30, 0.26, 0.20], [1.75, 0.15, 0.30, 0.38, 0.22], [0.2, 0.5, 1.8, 1.3, 0.16]] } },
+      // the wide bay up those steps, under the north dome: off the axis of the great mihrab, 5.5 m clear all round to the piers.
+      // light: what the bake left on the walls, floor and vault of this bay
+      { name: 'prayer hall', photos: PRAYER_HALL, at: { x: 20.4, y: 1.15, z: -16.5 }, r: 2.4, star: { size: 1.0, glow: 1.7 }, orbit: { r: 4.2, y: 1.75, size: 0.7, from: 0.45, roam: 0.5, leave: 2.7, close: 0.5 },
+        light: { up: [0.088, 0.070, 0.066], side: [0.074, 0.054, 0.048], down: [0.050, 0.034, 0.029], lean: [0.26, 0.34], key: [0.45, 0.25, 0.85], open: 0.5 } },
+    ] });
+    return { spots: rings.spots, update(dt, t, cam) { group.visible = cam.position.z < 45; rings.update(dt, cam); } };
   },
 };

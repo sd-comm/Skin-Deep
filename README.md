@@ -6,8 +6,8 @@ The visitor navigates a dimly lit liminal space, acting as a digital art exhibit
 
 Two doorways in the hall lead out to walkable mosques: Jama Masjid in Old Delhi and Sultan Mosque in Singapore. On the street up to Sultan Mosque there is a record shop where visitors can pick a record off the shelf and play it on a working turntable.
 
-In Jama Masjid's courtyard, under a floating stone star, a small flock of pigeons takes off when you walk among them and circles a carousel of eight stone frames.
-The frames are empty for now: list photographs in `public/app/mosques/jama-masjid-photos.js` to fill them.
+Jama Masjid has three photo carousels, each under a floating stone star: two in the courtyard among small flocks of pigeons, which take off and circle the frames when you open them, and one without birds in the prayer hall, in the bay under the north dome.
+The frames are empty for now: `public/app/mosques/jama-masjid-photos.js` has one list of photographs for each carousel.
 
 ---
 
