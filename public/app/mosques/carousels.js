@@ -13,7 +13,7 @@ const THREE = window.THREE, TAU = Math.PI * 2, { sin, cos, min, max, abs, hypot,
 // How the frames move at a place. Outdoors: the hall's height and pace, but wider, so the trailing camera (4.6 m) rides inside.
 //   r, y      radius, and height over the floor      size   of the frames       from   seconds before the first one shows
 //   roam      how far off the middle the circle may be centred on the visitor   leave  how far they can walk from its centre before it closes
-//   close     0..1: bring the camera this much of the way in to the visitor, where the walls leave no room for a wide circle
+//   close     0..0.5: bring the camera this much of the way in to the visitor, where walls leave no room for a wide circle
 const ORBIT = { r: 6.2, y: 2.05, size: 1, from: 2.0, roam: Infinity, leave: 3.4, close: 0 }, SPIN = 0.04;
 const BOX = [2.9, 2.16], BORDER = 0.205;                        // the largest picture, and the moulding round it
 const IN_DUR = 1.15, IN_GAP = 0.09, OUT_DUR = 0.75, FOCUS_DUR = 0.62, FOCUS_D = 2.6, LOAD = 24, DROP = 34;
@@ -134,10 +134,14 @@ export async function makeCarousels(kit, { site, surf, atlas, places: list }) {
   const undress = () => { const s = now.flock?.screens; if (s) for (const f of frames) { f.screen.on = false; const i = s.indexOf(f.screen); if (i >= 0) s.splice(i, 1); } now = null; };
 
   // ── State ──
-  let now = null, N = most, act = null, host = null, t = 0, cx = 0, cz = 0, ang = 0, angTo = 0, leaving = false, focus = -1, aimed = -1, warm = 2, guideShut = false;
-  const cam = { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 65, aspect: 1.6 }, v = new THREE.Vector3(), pos = new THREE.Vector3(), look = new THREE.Vector3(), quat = new THREE.Quaternion(), slot = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), ray = new THREE.Raycaster(), eye = new THREE.PerspectiveCamera(), view = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 0 };
+  let now = null, N = most, act = null, near = 0, t = 0, cx = 0, cz = 0, ang = 0, angTo = 0, leaving = false, focus = -1, aimed = -1, warm = 2, guideShut = false;
+  const cam = { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 65, aspect: 1.6 }, v = new THREE.Vector3(), pos = new THREE.Vector3(), look = new THREE.Vector3(), quat = new THREE.Quaternion(), slot = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), ray = new THREE.Raycaster(), eye = new THREE.PerspectiveCamera();
   const slotAt = (i) => ang - i * TAU / N, open = () => act && !leaving && t > now.orbit.from + IN_DUR * 0.8;
 
+  // Where walls leave no room for the full boom, shorten it: the camera only slides along the line door.js has already found clear
+  function comeCloser(dt, camera) {
+    const to = act && !leaving ? now.orbit.close : 0; if (!near && !to) return; near = to > near ? min(to, near + dt * to / 1.1) : max(to, near - dt * 0.5); const o = S.uOrb.value; look.set(o.x, o.y + 0.45, o.z); const c = to || 0.5; camera.position.lerp(look, min(ease(near / c) * c, max(0, 1 - 2.1 / look.distanceTo(camera.position))));
+  }
   function place(dt, camera) {
     cam.p.copy(camera.position); cam.q.copy(camera.quaternion); cam.fov = camera.fov; cam.aspect = camera.aspect; const O = now.orbit, reach = FOCUS_D * (1 - 0.6 * O.close);      // a frame brought close stops short of the visitor's lamp
     ang += (angTo - ang) * (1 - exp(-dt * 5.5));
@@ -171,7 +175,7 @@ export async function makeCarousels(kit, { site, surf, atlas, places: list }) {
 
   function begin(P, visit) {
     const ac = new AbortController(), on = { signal: ac.signal }; let cd = 0.4, kl = true, kr = true, sx = 0, sid = -1;
-    t = 0; leaving = false; focus = aimed = -1; dress(P); host = visit; { const dx = visit.p.x - P.at.x, dz = visit.p.z - P.at.z, d = hypot(dx, dz), k = d > P.orbit.roam ? P.orbit.roam / d : 1; cx = P.at.x + dx * k; cz = P.at.z + dz * k; } ang = angTo = visit.yaw; $('world-hint')?.classList.remove('visible'); P.flock?.launch(cx, cz);
+    t = 0; leaving = false; focus = aimed = -1; dress(P); { const dx = visit.p.x - P.at.x, dz = visit.p.z - P.at.z, d = hypot(dx, dz), k = d > P.orbit.roam ? P.orbit.roam / d : 1; cx = P.at.x + dx * k; cz = P.at.z + dz * k; } ang = angTo = visit.yaw; $('world-hint')?.classList.remove('visible'); P.flock?.launch(cx, cz);
     const step = (d) => { if (cd > 0 || !open()) return; cd = 0.28; angTo += d * TAU / N; if (focus >= 0) { focus = (focus + d + N) % N; shown = ''; hud('focus'); } };
     const bring = (i) => { if (i < 0 || cd > 0) return; cd = 0.35; focus = i; pill.classList.remove('on'); hud('focus'); }, letGo = () => { focus = -1; cd = 0.35; hud('orbit'); };
     for (const [b, d] of [[prev, -1], [next, 1]]) { b.addEventListener('click', () => step(d), on); b.addEventListener('touchstart', () => step(d), { ...on, passive: true }); }
@@ -179,9 +183,9 @@ export async function makeCarousels(kit, { site, surf, atlas, places: list }) {
     const el = core.renderer.domElement; el.addEventListener('touchstart', (e) => { sid = e.changedTouches[0].identifier; sx = e.changedTouches[0].clientX; }, { ...on, passive: true });
     el.addEventListener('touchmove', (e) => { if (focus < 0) return; for (const q of e.changedTouches) if (q.identifier === sid && abs(q.clientX - sx) > 55) { step(q.clientX < sx ? 1 : -1); sx = q.clientX; } }, { ...on, passive: true });
     act = {
-      get holds() { return focus >= 0; }, get view() { return P.orbit.close && !leaving ? view : null; },
+      get holds() { return focus >= 0; },
       frame(dt, now, input) {
-        t += dt; cd -= dt; if (!leaving && focus < 0) angTo += dt * SPIN; if (P.orbit.close && !leaving) { const c = visit.m.camera; view.pos.set(visit.p.x, P.at.y + 1.0, visit.p.z).lerp(c.position, 1 - P.orbit.close); view.look.set(0, 0, -1).applyQuaternion(c.quaternion).add(view.pos); } const k = core.keys, ready = open();
+        t += dt; cd -= dt; if (!leaving && focus < 0) angTo += dt * SPIN; const k = core.keys, ready = open();
         if (hypot(visit.p.x - cx, visit.p.z - cz) > P.orbit.leave && !leaving) act.dismiss();
         if (ready) {
           const L = !!(k.ArrowLeft || k.KeyA), R = !!(k.ArrowRight || k.KeyD); if (focus >= 0) { if (L && !kl) step(-1); if (R && !kr) step(1); } kl = L; kr = R; if (shown !== 'orbit' && shown !== 'focus') hud('orbit');
@@ -194,7 +198,7 @@ export async function makeCarousels(kit, { site, surf, atlas, places: list }) {
       },
       close() { if (focus >= 0) letGo(); else act.dismiss(); },
       dismiss() { if (leaving) return; leaving = true; focus = -1; hudOff(); P.flock?.land(OUT_DUR + 0.15); },
-      end() { hudOff(); ac.abort(); if (core && touch) core.jZone.style.visibility = ''; for (const f of frames) f.node.visible = f.cast.visible = false; undress(); act = host = null; },
+      end() { hudOff(); ac.abort(); if (core && touch) core.jZone.style.visibility = ''; for (const f of frames) f.node.visible = f.cast.visible = false; undress(); act = null; },
     };
     return act;
   }
@@ -203,7 +207,7 @@ export async function makeCarousels(kit, { site, surf, atlas, places: list }) {
     spots: places.map((P) => ({ x: P.at.x, z: P.at.z, r: P.r, label: P.label, open: (visit) => begin(P, visit), name: P.name, frames: frames.slice(0, P.photos.length), flock: P.flock, orbit: P.orbit, floor: P.at.y, state: () => ({ t, focus, aimed, leaving, ang, cx, cz }) })),
     update(dt, camera) {
       if (warm > 0) { warm--; for (const f of frames) { f.node.visible = f.cast.visible = true; f.u.uShow.value = 0; f.node.position.set(places[0].at.x, -3, places[0].at.z); f.node.updateMatrixWorld(); } if (!warm) for (const f of frames) f.node.visible = f.cast.visible = false; else places[0].shade.scene.add(casts); }        // first frames, behind the veil: compile and upload everything
-      else if (act) { place(dt, camera); if (now.orbit.close && host) host.orb.visible = true; }        // the camera is near, not inside: the visitor still sees themself
+      else { comeCloser(dt, camera); if (act) place(dt, camera); }
       for (const P of places) {
         P.marker.update(dt, now === P, camera); P.floor?.put(P.photos.length, P.at.x, P.at.z, 0, 0.42 * P.marker.here, 0.85, 0.85); P.flock?.update(dt, camera);
         if (core && P.photos.some(e => e?.image)) { const d = hypot(camera.position.x - P.at.x, camera.position.z - P.at.z); if (!P.pics && d < LOAD) fetchPics(P); else if (P.pics && d > DROP && now !== P) drop(P); }
