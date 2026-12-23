@@ -7,5 +7,7 @@ export const CELL = {
   floral: [16, 1960, 1024, 1024], cborder: [1072, 1960, 1024, 320], medal: [2128, 1960, 1000, 1000], panel: [3160, 1960, 420, 900], crest: [1072, 2312, 512, 512], foil: [1608, 2312, 480, 480],
   // the record shop: painted signs, shelf labels (4 × 10), hand-lettered cards (4 × 3), clock, wireless dial, a print
   shop: [16, 3000, 2592, 412], strip: [16, 3424, 1536, 138], disc: [2640, 3000, 440, 440], clock: [3096, 3000, 440, 440], dial: [3552, 3000, 520, 168], labels: [16, 3576, 1536, 500], cards: [1568, 3456, 1120, 620], print: [2704, 3456, 720, 620],
+  // the hawker stall: name board, its strapline, three dishes for the light boxes (stacked), price list, small cards (2 × 2)
+  stall: [16, 1064, 1568, 146], strap: [1072, 2844, 1032, 66], order: [1072, 2918, 1032, 66], dishes: [3560, 3192, 528, 896], prices: [3608, 1944, 480, 712], notes: [3608, 2664, 480, 320],
 };
 export const uvOf = (k, inset = 1) => { const [x, y, w, h] = CELL[k]; return [(x + inset) / SIZE, 1 - (y + h - inset) / SIZE, (x + w - inset) / SIZE, 1 - (y + inset) / SIZE]; };

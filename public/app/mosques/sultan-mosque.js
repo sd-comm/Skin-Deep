@@ -3,6 +3,7 @@
 import { COMMON, S, birdMaterial } from './stone.js';
 import { surf } from './sultan-mosque-surfaces.js';
 import { furnishShop, indoors } from './record-shop.js';
+import { furnishStall, inStall } from './hawker-stall.js';
 const at = (f) => new URL('../../mosques/sultan-mosque/' + f, import.meta.url).href, F = 1.5, G = 6.5;
 const cell = (x, y, w, h) => [x / 4096, 1 - (y + h) / 4096, w / 4096, h / 4096];
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -23,10 +24,10 @@ export const site = {
   surf, hall: [20.4, 28], shadow: { at: [-4, 5, 30], r: 62, k: 0.86 },
   spawn: { x: 32 * SX, z: 42 + 32 * SZ, yaw: Math.PI - 22 * Math.PI / 180, pitch: 0.10 },
   exit: (x, z) => x * SX + (z - 42) * SZ > 47,                                                 // back down Bussorah Street
-  exposure(p, d) { const inside = smooth(29.5, 25, p.z) * (Math.abs(p.x) < 20.4 && p.z > -28 ? 1 : 0), aisle = smooth(6, 8.5, Math.abs(p.x)) * (p.y < G ? 1 : 0.3), look = 0.5 + 0.5 * d.z; return 0.37 + 0.55 * indoors(p) + inside * (1.32 + 0.22 * aisle - 0.28 * look); },
+  exposure(p, d) { const inside = smooth(29.5, 25, p.z) * (Math.abs(p.x) < 20.4 && p.z > -28 ? 1 : 0), aisle = smooth(6, 8.5, Math.abs(p.x)) * (p.y < G ? 1 : 0.3), look = 0.5 + 0.5 * d.z; return 0.37 + 0.55 * Math.max(indoors(p), inStall(p)) + inside * (1.32 + 0.22 * aisle - 0.28 * look); },
 
   furnish({ THREE, scene, owned, lite }) {
-    const shop = furnishShop({ THREE, scene, owned, lite });
+    const shop = furnishShop({ THREE, scene, owned, lite }), stall = furnishStall({ THREE, scene, owned, lite });
     const mat = fixtures(); owned.push(mat); const seg = lite ? 6 : 10;
     const kit = () => { const P = [], N = [], K = [], I = []; const add = (g, kind, m) => { if (m) g.applyMatrix4(m); const o = P.length / 3, p = g.attributes.position, n = g.attributes.normal; for (let i = 0; i < p.count; i++) { P.push(p.getX(i), p.getY(i), p.getZ(i)); N.push(n.getX(i), n.getY(i), n.getZ(i)); K.push(kind); } const ix = g.index ? g.index.array : [...Array(p.count).keys()]; for (const i of ix) I.push(i + o); g.dispose(); };
       return { lathe: (pts, kind, m, s = seg) => add(new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(p[0], p[1])), s), kind, m), tube: (pts, r, kind, m) => add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), lite ? 5 : 9, r, 5), kind, m), box: (x, y, z, kind, m) => add(new THREE.BoxGeometry(x, y, z), kind, m), torus: (r, t, y, kind) => { const g = new THREE.TorusGeometry(r, t, 6, lite ? 20 : 40); g.rotateX(Math.PI / 2); g.translate(0, y, 0); add(g, kind); }, gem: (x, y, z, s) => { const g = new THREE.OctahedronGeometry(s, 0); g.scale(1, 1.6, 1); g.translate(x, y, z); add(g, 6); },
@@ -55,6 +56,6 @@ export const site = {
     // ── A few mynas over the roofs ──
     const V = [[0, 0, .30], [-.055, 0, 0], [.055, 0, 0], [0, 0, -.30], [-.09, 0, -.36], [.09, 0, -.36], [-.27, .02, .10], [-.50, 0, -.05], [-.24, 0, -.10], [.27, .02, .10], [.50, 0, -.05], [.24, 0, -.10], [-.04, 0, .13], [.04, 0, .13], [-.04, 0, -.09], [.04, 0, -.09]], I = [0, 1, 2, 1, 3, 2, 3, 4, 5, 12, 6, 14, 6, 8, 14, 6, 7, 8, 13, 15, 9, 9, 15, 11, 9, 11, 10], n = lite ? 12 : 26, a = new Float32Array(n * 4), b = new Float32Array(n * 4), rnd = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(7), bg = new THREE.InstancedBufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(V.flat(), 3)); bg.setIndex(I);
     for (let i = 0; i < n; i++) { const fl = i % 2; a.set([[-8, 16][fl] + rnd() * 6, [19, 24][fl] + rnd() * 4, [52, 6][fl] + rnd() * 6, fl * 2 + rnd() * 1.1], i * 4); b.set([[0.40, -0.32][fl] * (.95 + .1 * rnd()), [18, 27][fl] + rnd() * 4, 0.50, 0], i * 4); } bg.setAttribute('iA', new THREE.InstancedBufferAttribute(a, 4)); bg.setAttribute('iB', new THREE.InstancedBufferAttribute(b, 4)); bg.instanceCount = n; const bm = birdMaterial(), birds = new THREE.Mesh(bg, bm); birds.frustumCulled = false; scene.add(birds); owned.push(bg, bm);
-    return { spots: shop.spots, update(dt, t, cam) { const near = cam.position.z < 60; for (const m of indoor) m.visible = near; shop.update(dt, t, cam); } };
+    return { spots: [...shop.spots, ...stall.spots], update(dt, t, cam) { const near = cam.position.z < 60; for (const m of indoor) m.visible = near; shop.update(dt, t, cam); stall.update(dt, t, cam); } };
   },
 };

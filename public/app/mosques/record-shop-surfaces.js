@@ -44,7 +44,7 @@ export const shopSurf = {
     }`,
   // Bare bulbs glint in anything polished: the baked light has no highlights of its own
   gloss: (lite) => /* glsl */`
-    if ((M >= 25 || M == 5) && (rough < 0.6 || f0 > 0.5)) { float al = max(rough * rough, 0.012), nr = 2.0 / (al * al) - 2.0; vec3 sp = vec3(0.0); for (int i = 0; i < ${lite ? 2 : BULBS.length}; i++) { vec3 L = BULB[i] - vP; float d2 = dot(L, L); L *= inversesqrt(d2); float nl2 = dot(N, L); if (nl2 > 0.0) { vec3 h = normalize(L + V); sp += BULBC[i] * nl2 / (0.3 + d2) * min(60.0, (nr + 2.0) * 0.0398 * pow(max(dot(N, h), 0.0), min(nr, 900.0))); } }
+    if (((M >= 25 && M <= 32) || (M == 5 && K < 9)) && (rough < 0.6 || f0 > 0.5)) { float al = max(rough * rough, 0.012), nr = 2.0 / (al * al) - 2.0; vec3 sp = vec3(0.0); for (int i = 0; i < ${lite ? 2 : BULBS.length}; i++) { vec3 L = BULB[i] - vP; float d2 = dot(L, L); L *= inversesqrt(d2); float nl2 = dot(N, L); if (nl2 > 0.0) { vec3 h = normalize(L + V); sp += BULBC[i] * nl2 / (0.3 + d2) * min(60.0, (nr + 2.0) * 0.0398 * pow(max(dot(N, h), 0.0), min(nr, 900.0))); } }
       sp *= smoothstep(0.02, 0.35, dot(E, vec3(0.333))) * smoothstep(0.15, 0.55, vA + 0.25); if (vP.z < 34.0) sp *= 0.0; col += sp * (f0 > 0.5 ? alb : vec3(f0 + 0.35 * pow(1.0 - nv, 5.0)));
       if (f0 > 0.5) { float up = 0.5 + 0.5 * R.y, bands = 0.55 + 0.9 * smoothstep(0.2, 0.9, 0.5 + 0.5 * sin(R.x * 5.0 + R.z * 3.0 + 1.0)); env *= mix(0.35, 2.1, up * up) * bands; } }`,
 };
