@@ -127,14 +127,14 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
   const caps = lite ? [36, n, n] : [90, n, n], geos = [2, 1, 0].map(pigeonGeometry), LOD = geos.map((g, k) => {
     const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(caps[k] * FLOATS), FLOATS, 1); buf.setUsage(THREE.DynamicDrawUsage);
     const bind = (q) => { ['iA', 'iB', 'iC', 'iD'].forEach((a, j) => { q.setAttribute(a + '0', new THREE.InterleavedBufferAttribute(buf, 4, j * 4)); q.setAttribute(a + '1', new THREE.InterleavedBufferAttribute(buf, 4, 16 + j * 4)); }); q.setAttribute('iS', new THREE.InterleavedBufferAttribute(buf, 4, 32)); q.instanceCount = 0; owned.push(q); return q; };
-    const mat = pigeonMaterial(uniforms, k === 0, lite), mesh = new THREE.Mesh(bind(g), mat); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; owned.push(mat); scene.add(mesh); if (k === 0) hideInMirror.push(mesh);
-    const sg = new THREE.InstancedBufferGeometry(), src = geos[lite ? 2 : max(1, k)]; sg.index = src.index; for (const a of ['position', 'normal', 'aP2', 'aN2', 'aU']) sg.setAttribute(a, src.attributes[a]); const sm = new THREE.Mesh(bind(sg), depth); sm.frustumCulled = false; shadows.add(sm);
+    const mat = pigeonMaterial(uniforms, k === 0, lite), mesh = new THREE.Mesh(bind(g), mat); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; owned.push(mat); scene.add(mesh); hideInMirror.push(mesh);      // the pool's ripples show nothing of them
+    const sg = new THREE.InstancedBufferGeometry(), src = geos[!lite && k === 0 ? 1 : 2]; sg.index = src.index; for (const a of ['position', 'normal', 'aP2', 'aN2', 'aU']) sg.setAttribute(a, src.attributes[a]); const sm = new THREE.Mesh(bind(sg), depth); sm.frustumCulled = false; shadows.add(sm);
     return { buf, mesh, geo: g, shadow: sg, n: 0 };
   });
   function pack() {
     for (const l of LOD) l.n = 0;
     for (let i = 0; i < n; i++) {
-      const dx = px[i] - camx, dy = py[i] - camy, dz = pz[i] - camz, d2 = dx * dx + dy * dy + dz * dz, near = lite ? 14 : 42; let k = d2 < near ? 0 : d2 < 620 ? 1 : 2; if (k === 0 && LOD[0].n >= caps[0]) k = 1; const l = LOD[k], o = l.n++ * FLOATS, a = l.buf.array, s = i * 16;
+      const dx = px[i] - camx, dy = py[i] - camy, dz = pz[i] - camz, d2 = dx * dx + dy * dy + dz * dz, near = lite ? 14 : 42; let k = d2 < near ? 0 : d2 < 130 ? 1 : 2; if (k === 0 && LOD[0].n >= caps[0]) k = 1; const l = LOD[k], o = l.n++ * FLOATS, a = l.buf.array, s = i * 16;
       for (let j = 0; j < 16; j++) { a[o + j] = prev[s + j]; a[o + 16 + j] = cur[s + j]; } a[o + 32] = seed[i]; a[o + 33] = plume[i]; a[o + 34] = size[i]; a[o + 35] = shade[i];
     }
     for (const l of LOD) { l.geo.instanceCount = l.shadow.instanceCount = l.n; l.mesh.visible = l.n > 0; l.buf.updateRange.count = l.n * FLOATS; if (l.n) l.buf.needsUpdate = true; }

@@ -72,11 +72,11 @@ const photoMaterial = (uniforms) => new THREE.RawShaderMaterial({ glslVersion: T
 
 const STYLE = `.bc-pill { position: fixed; z-index: 24; transform: translate(-50%, -50%); padding: 8px 15px; border-radius: 22px; font-size: 13px; letter-spacing: 0.04em; white-space: nowrap; pointer-events: none; color: rgba(255,235,205,0.95); background: rgba(12,7,4,0.66); border: 1px solid rgba(255,235,210,0.24); opacity: 0; transition: opacity 0.35s ease; }
   .bc-pill.on { opacity: 1; } .bc-pill kbd { font: inherit; padding: 1px 6px; border: 1px solid rgba(255,235,210,0.3); border-radius: 4px; }
-  .bc-words { position: fixed; z-index: 24; left: 50%; bottom: 74px; transform: translateX(-50%); max-width: 82vw; text-align: center; pointer-events: none; color: rgba(255,240,218,0.96); text-shadow: 0 1px 8px rgba(0,0,0,0.75); opacity: 0; transition: opacity 0.4s ease; } .bc-words.on { opacity: 1; } .bc-words b { display: block; font-weight: 400; font-size: 17px; letter-spacing: 0.04em; } .bc-words span { font-size: 13px; opacity: 0.82; }`;
+  .bc-words { position: fixed; z-index: 24; left: 50%; top: 18px; transform: translateX(-50%); max-width: 52vw; padding: 7px 18px; border-radius: 16px; background: rgba(12,7,4,0.62); text-align: center; pointer-events: none; color: rgba(255,240,218,0.96); text-shadow: 0 1px 8px rgba(0,0,0,0.75); opacity: 0; transition: opacity 0.4s ease; } .bc-words.on { opacity: 1; } .bc-words b { display: block; font-weight: 400; font-size: 17px; letter-spacing: 0.04em; } .bc-words span { font-size: 13px; opacity: 0.82; } @media (max-width: 700px) { .bc-words { top: auto; bottom: 150px; max-width: 84vw; } .in-world #exhibit-guide { top: 62px; } }`;
 
 //   atlas { net, star, rose }  cells of the ornament atlas, [u, v, width, height]
 export async function makeCarousel({ scene, owned, lite, hideInMirror }, { flock, photos, surf, atlas, r = 4.8, label = 'walk among the pigeons' }) {
-  const N = photos.length, group = new THREE.Group(), casts = new THREE.Group(); scene.add(group); flock.shadows.add(casts);
+  const N = photos.length, group = new THREE.Group(), casts = new THREE.Group(); scene.add(group); hideInMirror.push(group); flock.shadows.add(casts);
   // The hall's runtime: input, the shared buttons and hints, photo loading. Absent in the dev viewer, which only looks.
   const core = document.getElementById('world-veil') ? (await import('../core.js')).core : null, $ = (id) => document.getElementById(id), touch = lite || window.matchMedia('(pointer: coarse)').matches;
   const style = document.createElement('style'), pill = document.createElement('div'), words = document.createElement('div'); style.textContent = STYLE; pill.className = 'bc-pill'; words.className = 'bc-words'; if (core) document.body.append(style, pill, words); owned.push({ dispose() { style.remove(); pill.remove(); words.remove(); } });
@@ -153,7 +153,7 @@ export async function makeCarousel({ scene, owned, lite, hideInMirror }, { flock
           if (focus < 0) {
             const mouse = touch ? -1 : under(input.point); aimed = mouse >= 0 ? mouse : central(); if (input.tap && cd <= 0) { const h = under(input.tap); if (h >= 0) bring(h); else if (touch) act.dismiss(); else bring(aimed); } else if (input.use) bring(aimed);
           } else if (cd <= 0 && touch && input.tap) letGo();
-          if (focus < 0 && aimed >= 0 && !leaving) { v.copy(frames[aimed].node.position); v.y -= frames[aimed].h / 2 + 0.20; v.project(eye); pill.style.left = clamp((v.x * 0.5 + 0.5) * 100, 8, 92) + '%'; pill.style.top = clamp((0.5 - v.y * 0.5) * 100, 5, 90) + '%'; pill.classList.toggle('on', v.z < 1); } else pill.classList.remove('on');
+          if (focus < 0 && aimed >= 0 && !leaving) { v.copy(frames[aimed].node.position); v.y -= frames[aimed].h / 2 + 0.20; v.project(eye); pill.style.left = clamp((v.x * 0.5 + 0.5) * 100, touch ? 18 : 8, touch ? 82 : 92) + '%'; pill.style.top = clamp((0.5 - v.y * 0.5) * 100, 5, 90) + '%'; pill.classList.toggle('on', v.z < 1); } else pill.classList.remove('on');
         }
         if (leaving && frames.every(f => f.k <= 0)) { act.end(); return false; }
       },
