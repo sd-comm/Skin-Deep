@@ -909,7 +909,7 @@
   #world-place { font-size: 13px; letter-spacing: 0.14em; color: rgba(245,225,200,0.55); font-style: italic; white-space: pre; }
   #world-bar { width: 184px; height: 1px; margin-top: 18px; background: rgba(245,225,200,0.16); overflow: hidden; }
   #world-bar-fill { height: 100%; background: rgba(245,225,200,0.85); transform: scaleX(0); transform-origin: left; transition: transform 0.35s ease; }
-  #world-back, #world-hint {
+  #world-back, #world-hint, #world-prompt {
     position: fixed; z-index: 28; font-family: Georgia, serif; color: rgba(255,240,220,0.92);
     background: rgba(20,12,8,0.50); border: 1px solid rgba(255,235,210,0.22); border-radius: 20px;
     opacity: 0; visibility: hidden; transition: opacity 0.5s ease, visibility 0s linear 0.5s;
@@ -917,8 +917,9 @@
   #world-back { top: 14px; right: 14px; padding: 7px 14px; font-size: 11px; letter-spacing: 0.08em; cursor: pointer; }
   #world-back:hover, #world-back:focus-visible { background: rgba(20,12,8,0.75); border-color: rgba(255,235,210,0.5); outline: none; }
   #world-hint { bottom: 26px; left: 50%; transform: translateX(-50%); padding: 9px 18px; font-size: 12px; white-space: nowrap; pointer-events: none; }
-  #world-hint kbd { font: inherit; padding: 1px 6px; border: 1px solid rgba(255,235,210,0.3); border-radius: 4px; }
-  #world-hint.visible, .in-world #world-back { opacity: 1; visibility: visible; transition: opacity 0.5s ease; }
+  #world-prompt { bottom: 24%; left: 50%; transform: translateX(-50%); padding: 11px 22px; font-size: 14px; letter-spacing: 0.04em; white-space: nowrap; cursor: pointer; }
+  #world-hint kbd, #world-prompt kbd { font: inherit; padding: 1px 6px; border: 1px solid rgba(255,235,210,0.3); border-radius: 4px; }
+  #world-hint.visible, #world-prompt.visible, .in-world #world-back { opacity: 1; visibility: visible; transition: opacity 0.5s ease; }
   .in-world #ui, .in-world #minimap-wrap, .in-world #interact-prompt, .in-world #toast, .in-world #tut-overlay, .in-world #tut-guide-dot { display: none !important; }
   @media (pointer: coarse) { .in-world #joystick-zone { opacity: 1; pointer-events: auto; } #world-hint { bottom: 176px; font-size: 11px; } }
 
@@ -1072,6 +1073,7 @@
 <div id="world-veil" role="status"><div id="world-title"></div><div id="world-place"></div><div id="world-bar"><div id="world-bar-fill"></div></div></div>
 <button id="world-back" type="button">Return to the exhibition</button>
 <div id="world-hint"></div>
+<div id="world-prompt" role="button"></div>
 <div id="mobile-controls">
   <div id="joystick-zone">
     <div id="joystick-base"></div>

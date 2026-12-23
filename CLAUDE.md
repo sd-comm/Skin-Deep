@@ -228,6 +228,8 @@ the mosque with the `SITE` environment variable (default `jama-masjid`), e.g. `S
   model script: floors, lamps, levels, albedos, and the spots the test scripts visit. Material ids 4, 5 and 15 always sample the ornament atlas.
 - `floors` rectangles carry a level: 0 ground, 1 gallery, 2 stairs joining both. `clear`, `floorAt` and `go` take that level.
 - `spec.keepOut` boxes are walkable but closed to the camera (porch canopies, low arches), so it never ends up behind them.
+- **Spots** are places inside a mosque that do something: `furnish()` returns `{ update, spots }`, and `door.js` offers the prompt, runs the open one
+  and lends it the camera. The contract is documented above `makeVisit`; no site needs to edit `door.js`.
 - In the hall only the **nearest** door is live (`core.js`), and it opens only when walked into through its opening. Once the room is lit the
   visitor can walk right up to that whole wall. Never reposition them to fit a doorway; it reads as a glitch.
 - Anything lying on the hall floor must sit wholly above y = 0. The hall is drawn again mirrored, so a slab centred on the floor z-fights its reflection.

@@ -12,7 +12,7 @@ const MOSQUES = [{ id: 'jama-masjid', door: DOORS[0], title: 'Jama Masjid', plac
   { id: 'sultan-mosque', door: DOORS[1], title: 'Sultan Mosque', place: 'Singapore', built: '1924 – 1928', site: () => import('./sultan-mosque.js'), portal: 'mosques/sultan-mosque/portal.webp' }];
 
 const $ = (id) => document.getElementById(id);
-const elVeil = $('world-veil'), elTitle = $('world-title'), elPlace = $('world-place'), elBar = $('world-bar-fill'), elBack = $('world-back'), elHint = $('world-hint');
+const elVeil = $('world-veil'), elTitle = $('world-title'), elPlace = $('world-place'), elBar = $('world-bar-fill'), elBack = $('world-back'), elHint = $('world-hint'), elPrompt = $('world-prompt');
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 let busy = false, leave = null;
 
@@ -63,6 +63,15 @@ async function enter(q) {
   }
 }
 
+// ── Spots ── places inside a mosque that do something, returned by the site's furnish() as `spots`:
+//   spot { x, z, r, l = 0, label, open(visit) → act }                  offered while the visitor is within r on level l
+//   act  { frame(dt, t, input) → false once it is over, close(), end()?, holds?, view? }
+//     input  { use, tap: {x, y} | null, point: {x, y} }                 use = Space/E pressed this frame; tap and point in clip space
+//     close() starts winding down (Escape); end() frees everything at once, because the visitor is leaving the mosque
+//     holds   truthy: the orb stays put and dragging or arrow keys no longer turn the head
+//     view    { pos, look, fov } (Vector3, Vector3, degrees): the camera glides there while set, and glides back when cleared
+const VIEW_T = 1.1;
+
 // ── A visit ── the same orb, the same trailing camera as in the hall, plus looking up; leave by the gate, Escape or the button
 const BACK = 4.6, RISE = 3.05, TILT = 0.245, FLOAT = 0.55;                    // core.js _syncCamera's framing
 function makeOrb(m) {
@@ -81,21 +90,29 @@ function makeOrb(m) {
 function makeVisit(m, site) {
   const p = { x: site.spawn.x, z: site.spawn.z, l: 0 }, cam = m.camera, el = renderer.domElement, ac = new AbortController(), on = { signal: ac.signal, passive: true }, body = makeOrb(m); cam.rotation.order = 'YXZ';
   let yaw = site.spawn.yaw, pitch = site.spawn.pitch, tyaw = yaw, tpitch = pitch, vx = 0, vz = 0, y = m.floorAt(p.x, p.z, 0), drag = null, W = 0, H = 0, moved = false, escWas = true, reach = 1, dip = 1, lx = p.x, lz = p.z, ly = y;
+  const spots = m.spots, input = { use: false, tap: null, point: { x: 0, y: 0 } }, aim = new THREE.Object3D(), mtx = new THREE.Matrix4(), UP = new THREE.Vector3(0, 1, 0); let act = null, near = null, useWas = true, rest = 0, viewK = 0, viewFov = 65, down = null, baseFov = 65;
+  const clip = (e, o) => { o.x = e.clientX / window.innerWidth * 2 - 1; o.y = 1 - e.clientY / window.innerHeight * 2; return o; };
+  const offer = (s) => { if (s === near) return; near = s; if (s) elPrompt.innerHTML = (isMobile ? '' : '<kbd>Space</kbd> &nbsp;') + s.label; elPrompt.classList.toggle('visible', !!s); };
   const LOW = -0.75, HIGH = 1.25, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const look = (dx, dy, k) => { tyaw -= dx * k; tpitch = clamp(tpitch - dy * k, LOW, HIGH); hush(); };
+  el.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, id: e.pointerId, t: performance.now() }; clip(e, input.point); }, on);
+  window.addEventListener('pointermove', (e) => { clip(e, input.point); }, on);
+  window.addEventListener('pointerup', (e) => { if (down && e.pointerId === down.id && (e.clientX - down.x) ** 2 + (e.clientY - down.y) ** 2 < 64 && performance.now() - down.t < 400) input.tap = clip(e, {}); down = null; }, on);
+  elPrompt.addEventListener('click', () => { input.use = true; }, on);
   el.addEventListener('pointerdown', (e) => { if (!drag) drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; }, on);
-  window.addEventListener('pointermove', (e) => { if (!drag || e.pointerId !== drag.id) return; look(e.clientX - drag.x, e.clientY - drag.y, isMobile ? 0.0042 : 0.0030); drag.x = e.clientX; drag.y = e.clientY; }, on);
+  window.addEventListener('pointermove', (e) => { if (!drag || e.pointerId !== drag.id) return; if (!act?.holds) look(e.clientX - drag.x, e.clientY - drag.y, isMobile ? 0.0042 : 0.0030); drag.x = e.clientX; drag.y = e.clientY; }, on);
   for (const n of ['pointerup', 'pointercancel']) window.addEventListener(n, (e) => { if (drag && e.pointerId === drag.id) drag = null; }, on);
   const touch = el.style.touchAction; el.style.touchAction = 'none'; el.style.cursor = 'grab';
   let hintT = 0; const hush = () => { if (moved) return; moved = true; clearTimeout(hintT); hintT = setTimeout(() => elHint.classList.remove('visible'), 5000); };
   return {
     greet() { elHint.innerHTML = isMobile ? 'joystick to move &nbsp;·&nbsp; drag to look around' : '<kbd>W A S D</kbd> move &nbsp;·&nbsp; drag or <kbd>&larr; &uarr; &rarr; &darr;</kbd> look &nbsp;·&nbsp; <kbd>Shift</kbd> hurry &nbsp;·&nbsp; <kbd>Esc</kbd> return'; elHint.classList.add('visible'); },
-    end() { ac.abort(); body.dispose(); clearTimeout(hintT); elHint.classList.remove('visible'); el.style.touchAction = touch; el.style.cursor = ''; },
+    end() { act?.end?.(); act = null; offer(null); ac.abort(); body.dispose(); clearTimeout(hintT); elHint.classList.remove('visible'); el.style.touchAction = touch; el.style.cursor = ''; },
     frame(dt, t) {
-      const w = window.innerWidth, h = window.innerHeight; if (w !== W || h !== H) { W = w; H = h; cam.aspect = w / h; cam.fov = w < h ? 74 : 65; cam.updateProjectionMatrix(); }
-      if (keys.ArrowLeft) tyaw += 2.2 * dt; if (keys.ArrowRight) tyaw -= 2.2 * dt; if (keys.ArrowUp) tpitch = Math.min(HIGH, tpitch + 1.2 * dt); if (keys.ArrowDown) tpitch = Math.max(LOW, tpitch - 1.2 * dt);
+      const w = window.innerWidth, h = window.innerHeight; if (w !== W || h !== H) { W = w; H = h; cam.aspect = w / h; cam.fov = baseFov = w < h ? 74 : 65; cam.updateProjectionMatrix(); }
+      const held = !!act?.holds;
+      if (!held) { if (keys.ArrowLeft) tyaw += 2.2 * dt; if (keys.ArrowRight) tyaw -= 2.2 * dt; if (keys.ArrowUp) tpitch = Math.min(HIGH, tpitch + 1.2 * dt); if (keys.ArrowDown) tpitch = Math.max(LOW, tpitch - 1.2 * dt); }
       const e = 1 - Math.exp(-dt * 12); yaw += (tyaw - yaw) * e; pitch += (tpitch - pitch) * e;
-      let f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0); const j = core.joystick; if (j.active) { f -= j.dy / 60; s += j.dx / 60; }
+      let f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0); const j = core.joystick; if (j.active) { f -= j.dy / 60; s += j.dx / 60; } if (held) f = s = 0;
       const l = Math.hypot(f, s), sp = (keys.ShiftLeft || keys.ShiftRight ? 9.0 : 5.5) / Math.max(1, l), sn = Math.sin(yaw), cs = Math.cos(yaw), a = 1 - Math.exp(-dt * 9); if (l > 0.1) hush();
       vx += ((sn * f - cs * s) * sp - vx) * a; vz += ((cs * f + sn * s) * sp - vz) * a;
       const ox = p.x, oz = p.z; if (vx * vx + vz * vz > 1e-4) m.walk(p, vx * dt, vz * dt); if (dt > 0) { const ax = (p.x - ox) / dt, az = (p.z - oz) / dt; if (Math.abs(ax) < Math.abs(vx) * 0.5) vx *= 0.6; if (Math.abs(az) < Math.abs(vz) * 0.5) vz *= 0.6; }
@@ -109,9 +126,18 @@ function makeVisit(m, site) {
       dip += (q - dip) * (dt ? 1 - Math.exp(-dt * 6) : 1); const cy = ly + rise * dip;
       if (!dt) reach = free; else reach += clamp((free - reach) * (1 - Math.exp(-dt * (free < reach ? 9 : 3))), -2.6 * dt, 1.2 * dt);
       cam.position.set(p.x + (cx - p.x) * reach, head + (cy - head) * reach, p.z + (cz - p.z) * reach); cam.rotation.set(pitch - TILT, yaw + Math.PI, 0); body.orb.visible = reach * back > 0.55;
+      // Spots: offer the nearest, run the open one, and let it borrow the camera
+      const esc = !!keys.Escape, use = !!(keys.Space || keys.KeyE), hitEsc = esc && !escWas; escWas = esc; if (use && !useWas) input.use = true; useWas = use; rest -= dt;
+      if (act) { if (hitEsc) act.close(); if (act.frame(dt, t, input) === false) { act = null; rest = 0.6; } }
+      else if (spots.length) { let best = null, bd = 1e9; if (rest <= 0) for (const s of spots) { const dx = p.x - s.x, dz = p.z - s.z, d = dx * dx + dz * dz; if ((s.l || 0) === p.l && d < s.r * s.r && d < bd) { bd = d; best = s; } } offer(best); if (best && input.use && !busy) { offer(null); act = best.open(this); } }
+      input.use = false; input.tap = null;
+      const v = act?.view; if (v) { mtx.lookAt(v.pos, v.look, UP); aim.quaternion.setFromRotationMatrix(mtx); aim.position.copy(v.pos); viewFov = v.fov || baseFov; }
+      viewK = clamp(viewK + (v ? dt : -dt) / VIEW_T, 0, 1); if (viewK > 0) { const k = viewK * viewK * (3 - 2 * viewK); cam.position.lerp(aim.position, k); cam.quaternion.slerp(aim.quaternion, k); body.orb.visible = body.orb.visible && k < 0.5; }
+      const fov = baseFov + (viewFov - baseFov) * viewK * viewK * (3 - 2 * viewK); if (Math.abs(fov - cam.fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
       m.update(dt, t); m.render();
-      const esc = !!keys.Escape; if (leave && !busy && ((esc && !escWas) || site.exit(p.x, p.z, p.l))) leave(); escWas = esc;
+      if (leave && !busy && ((hitEsc && !act && rest <= 0) || (!held && site.exit(p.x, p.z, p.l)))) leave();
     },
+    get act() { return act; }, get orb() { return body.orb; },
     p, get yaw() { return yaw; }, m, look: (a, b) => { tyaw = yaw = a; tpitch = pitch = b; }, go(x, z, l = 0) { p.x = lx = x; p.z = lz = z; p.l = l; y = ly = m.floorAt(x, z, l); }, get reach() { return reach; },
   };
 }

@@ -118,7 +118,7 @@ export async function buildMosque(renderer, site, { lite = false, onProgress = (
   const extra = await site.furnish?.({ THREE, scene, owned, S, lite, hideInMirror }); onProgress(0.94); await frame();
   let expo = 0;
   const api = {
-    scene, camera, S, floorAt, clear, walk, boom, solid, chunks,
+    scene, camera, S, floorAt, clear, walk, boom, solid, chunks, spots: extra?.spots || [],
     update(dt, t) { S.uTime.value = t; const e = site.exposure(camera.position, camera.getWorldDirection(v1)); expo = expo && dt ? expo + (e - expo) * (1 - Math.exp(-dt * 2.2)) : e; S.uExposure.value = expo; extra?.update?.(dt, t, camera); },
     render(target = null, w = 0, h = 0) { const s2 = renderer.getDrawingBufferSize(new THREE.Vector2()); camera.updateMatrixWorld(); drawMirror(w || s2.x, h || s2.y); renderer.setRenderTarget(target); renderer.render(scene, camera); },
     dispose() { for (const o of owned) o.dispose(); S.uShadow.value = S.uOrn.value = null; },
