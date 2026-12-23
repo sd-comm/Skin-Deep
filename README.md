@@ -4,7 +4,7 @@ A browser-based 3D interactive experience for [Skin Deep magazine](https://skind
 
 The visitor navigates a dimly lit liminal space, acting as a digital art exhibition, as a glowing orb, discovering floating geometric objects. Approaching and interacting with each object will trigger individual exhibition pieces
 
-Two doorways in the hall lead out to walkable mosques: Jama Masjid in Old Delhi and Sultan Mosque in Singapore.
+Two doorways in the hall lead out to walkable mosques: Jama Masjid in Old Delhi and Sultan Mosque in Singapore. On the street up to Sultan Mosque there is a record shop where visitors can pick a record off the shelf and play it on a working turntable.
 
 ---
 

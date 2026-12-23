@@ -1,11 +1,12 @@
 <!doctype html><meta charset="utf8"><body style="margin:0;background:#333"><script type="module">
-import * as art from './record-art.js'; import { RECORDS } from '../../public/app/mosques/records.js';
-const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?' + art.FONTS.map(f => 'family=' + f.replace(/ /g, '+') + ({ 'Josefin Sans': ':wght@400;600;700', Atma: ':wght@700', Amiri: ':wght@700' }[f] || '')).join('&') + '&display=block'; await new Promise((r, j) => { l.onload = r; l.onerror = j; document.head.append(l); });
-const probe = { 'Yatra One': 'नीला टेलीफ़ोन', 'Aref Ruqaa': 'دھیمی آنچ لالٹین والا صحن', Atma: 'মাঝির অঙ্ক', Amiri: 'بولن تنجوڠ' }; for (const f of art.FONTS) for (const w of f === 'Josefin Sans' ? [400, 600, 700] : f === 'Atma' || f === 'Amiri' ? [700] : [400]) await document.fonts.load(`${w} 40px "${f}"`, (probe[f] || '') + 'Bulbul 33⅓'); await document.fonts.ready;
+import * as art from './record-art.js'; import { RECORDS, HUNG } from '../../public/app/mosques/records.js';
+const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?' + art.FONTS.map(f => 'family=' + f.replace(/ /g, '+') + (f === 'Josefin Sans' ? ':wght@400;600;700' : '')).join('&') + '&display=block'; await new Promise((r, j) => { l.onload = r; l.onerror = j; document.head.append(l); });
+for (const f of art.FONTS) for (const w of f === 'Josefin Sans' ? [400, 600, 700] : [400]) await document.fonts.load(`${w} 40px "${f}"`, 'Bulbul 33⅓'); await document.fonts.ready;
 const cv = (w, h, fn) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d')); return c; }, at = (x, X, Y, fn) => { x.save(); x.translate(X, Y); fn(); x.restore(); };
-const out = {}; out.sleeves = cv(2048, 2048, x => { for (let i = 0; i < 64; i++) at(x, (i % 8) * 256, Math.floor(i / 8) * 256, () => i < RECORDS.length ? art.front(x, 256, RECORDS[i]) : art.dressing(x, 256, i)); });
+for (const id of [...RECORDS.filter(r => r.real).map(r => r.id), ...HUNG]) { const im = new Image(); im.src = `covers/${id}.jpg`; await im.decode(); art.REAL[id] = im; }
+const out = {}, R = RECORDS.length; out.sleeves = cv(2048, 2048, x => { for (let i = 0; i < 64; i++) at(x, (i % 8) * 256, Math.floor(i / 8) * 256, () => i < RECORDS.length ? art.front(x, 256, RECORDS[i]) : i < R + HUNG.length ? art.hung(x, 256, HUNG[i - R]) : art.dressing(x, 256, i)); });
 out.spines = cv(1024, 28 * RECORDS.length, x => RECORDS.forEach((r, i) => at(x, 0, i * 28, () => art.spine(x, 1024, 28, r))));
 out.titles = cv(1024, 1024, x => art.titles(x, 1024, 1024));
-RECORDS.forEach((r) => { out[r.id] = cv(2560, 1024, x => { at(x, 0, 0, () => art.front(x, 1024, r)); at(x, 1024, 0, () => art.back(x, 1024, r)); at(x, 2048, 0, () => art.label(x, 512, r, 0)); at(x, 2048, 512, () => art.label(x, 512, r, 1)); }); });
+RECORDS.forEach((r) => { out[r.id] = cv(2560, 1024, x => { at(x, 0, 0, () => art.front(x, 1024, r)); at(x, 1024, 0, () => art.back(x, 1024, r)); if (r.real) return; at(x, 2048, 0, () => art.label(x, 512, r, 0)); at(x, 2048, 512, () => art.label(x, 512, r, 1)); }); });
 for (const k in out) document.body.append(out[k]); window.names = Object.keys(out); window.take = (k, q) => new Promise(r => out[k].toBlob(b => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(b); }, 'image/webp', q)); window.done = true;
 </script>
