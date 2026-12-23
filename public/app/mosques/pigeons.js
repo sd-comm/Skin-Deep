@@ -1,4 +1,4 @@
-// ══ PIGEONS ══ — a living flock for any mosque courtyard: it feeds on scattered grain, parts for the visitor, and on
+// ══ PIGEONS ══ — a living flock for any mosque courtyard: it feeds, parts for the visitor, and on
 // launch() bursts up into a wheeling ring; land() brings it down again. Knows nothing about what the ring is for.
 //
 // Thirty times a second each bird is steered (tick): it always moves by its own velocity, whatever it is doing, so no
@@ -17,7 +17,7 @@ export function ambient(L, albedo = [0.34, 0.165, 0.12]) {
   return { up: new THREE.Vector3(...up), side: new THREE.Vector3(...side.map((q, k) => q + down[k] * 0.5)), down: new THREE.Vector3(...down) };
 }
 
-//   at { x, z }     middle of the grain            spread [rx, rz]   how far the crowd reaches
+//   at { x, z }     middle of the flock            spread [rx, rz]   how far the crowd reaches
 //   bowls [[x, z]]  terracotta water bowls          avoid [[x, z, r]] posts the birds steer round in the air
 //   ring { r0, r1, y0, y1 }  inner and outer radius, bottom and top
 export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, { at, spread = [1.9, 1.5], count, bowls = [], avoid = [], ring = { r0: 7.75, r1: 9.2, y0: 0.95, y1: 3.65 } }) {
@@ -28,7 +28,7 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
   const px = F(), py = F(), pz = F(), vx = F(), vy = F(), vz = F(), yaw = F(), pitch = F(), bank = F(), open = F(), amp = F(), beat = F(), step = F(), gait = F(), peck = F(), fan = F(), tuck = F(), head = F(), swept = F();
   const mode = new Uint8Array(n), tm = F(), act = new Uint8Array(n), reps = F(), tx = F(), tz = F(), hx = F(), hz = F(), sp = F(), seed = F(), plume = F(), size = F(), shade = F(), ringR = F(), ringY = F(), ringV = F(), lag = F(), team = new Uint8Array(n), glide = F(), dur = F(), age = F(), wx = F(), wz = F();
   const near2 = (x, z, r2, not = -1) => { for (let i = 0; i < n; i++) { const dx = px[i] - x, dz = pz[i] - z; if (i !== not && dx * dx + dz * dz < r2 && py[i] < 0.3) return true; } return false; };
-  // A few loose groups round the grain, and some off on their own
+  // A few loose groups round the middle, and some off on their own
   const CL = [[0, 0.1, 0.42, 0.40, 0.28], [-1.35, 0.75, 0.34, 0.34, 0.20], [1.30, -0.75, 0.36, 0.34, 0.20], [0.75, 1.35, 0.26, 0.24, 0.12], [0, 0, 1.75, 1.7, 0.20]], spot = (o) => { let q = rnd(), c = CL[0]; for (const k of CL) { c = k; if ((q -= k[4]) < 0) break; } o[0] = at.x + (c[0] + gauss() * c[2] * 0.92) * spread[0]; o[1] = at.z + (c[1] + gauss() * c[3] * 0.92) * spread[1]; }, tmp = [0, 0];
   px.fill(1e6); const coats = Array.from({ length: n }, (_, i) => { const q = (i + 0.5) / n; return q < 0.44 ? 0 : q < 0.70 ? 1 : q < 0.82 ? 2 : q < 0.91 ? 3 : 4; }); for (let i = n - 1; i > 0; i--) { const j = floor(rnd() * (i + 1)); [coats[i], coats[j]] = [coats[j], coats[i]]; }      // every plumage gets its share, however few they are
   for (let i = 0; i < n; i++) {
@@ -144,19 +144,13 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
     for (const l of LOD) { l.geo.instanceCount = l.shadow.instanceCount = l.n; l.mesh.visible = l.n > 0; l.buf.updateRange.count = l.n * FLOATS; if (l.n) l.buf.needsUpdate = true; }
   }
 
-  // ── What lies on the paving ── scattered millet, the birds' moving shadows, the soft dark under each one
-  const PAD = 24, floorGeo = new THREE.PlaneGeometry(PAD * 2, PAD * 2).rotateX(-PI / 2), floorMat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.SrcAlphaFactor, uniforms: { ...uniforms, uAt: { value: new THREE.Vector4(at.x, at.z, spread[0] * 1.5, spread[1] * 1.5) } },
+  // ── What lies on the paving ── the birds' moving shadows, the soft dark under each one
+  const PAD = 24, floorGeo = new THREE.PlaneGeometry(PAD * 2, PAD * 2).rotateX(-PI / 2), floorMat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.SrcAlphaFactor, uniforms,
     vertexShader: 'precision highp float; in vec3 position; uniform mat4 modelMatrix, viewMatrix, projectionMatrix; out vec3 vP; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vP = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
-    fragmentShader: `${COMMON} ${LIT(lite ? 1 : 4)} in vec3 vP; uniform vec3 cameraPosition; uniform vec4 uAt; uniform sampler2D uSand; out vec4 c;
-      float h1(vec2 p) { p = fract(p * vec2(0.1031, 0.1030) + 0.017); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 5.31 + p.y); }
-      void main() { vec3 up = vec3(0, 1, 0); float bird = flockAt(vP, up), gate = gateAt(vP);
-        vec2 q = (vP.xz - uAt.xy) / uAt.zw; float n = texture(uSand, vP.xz * 0.09).a * 0.65 + texture(uSand, vP.xz * 0.31 + 0.4).a * 0.35, d = length(q * vec2(1.0, 1.0 + 0.25 * q.x)), heap = smoothstep(1.12, 0.30, d + (0.45 - n) * 2.6), px = max(fwidth(vP.x), fwidth(vP.z));
-        // each grain about 4 mm; from further off they melt into a dusting
-        vec2 g = mat2(0.80, 0.60, -0.60, 0.80) * vP.xz / 0.0066, id = floor(g), f = fract(g) - 0.5 - (vec2(h1(id), h1(id + 7.7)) - 0.5) * 0.80; float seed = smoothstep(0.36, 0.22, length(f)) * step(1.0 - heap * 0.62 * smoothstep(0.30, 0.62, texture(uSand, vP.xz * 1.9).a + 0.12), h1(id + 3.3)), far = smoothstep(0.0022, 0.0060, px), cov = mix(seed, heap * 0.50, far) * smoothstep(0.02, 0.12, heap);
-        float litp = gate * bird; vec3 pave = vec3(0.34, 0.165, 0.12) * 0.3183, E = uEup, grain = mix(vec3(0.50, 0.335, 0.125), vec3(0.62, 0.47, 0.23), h1(id + 1.1)) * (0.80 + 0.35 * n) * 0.3183;
-        vec3 lamp = lampE(vP, up), g0 = film(haze(grain * (E + SUN_E * SUN_DIR.y * litp + lamp), vP, cameraPosition));
+    fragmentShader: `${COMMON} ${LIT(lite ? 1 : 4)} in vec3 vP; uniform vec3 cameraPosition; out vec4 c;
+      void main() { vec3 up = vec3(0, 1, 0), pave = vec3(0.34, 0.165, 0.12) * 0.3183, E = uEup, lamp = lampE(vP, up); float gate = gateAt(vP), litp = gate * flockAt(vP, up);
         vec3 a = film(pave * (E + SUN_E * SUN_DIR.y * litp + lamp)), b = film(pave * (E + SUN_E * SUN_DIR.y * gate + lamp)); float dim = dot(a, vec3(0.333)) / max(0.02, dot(b, vec3(0.333))); dim = mix(dim, 1.0, 1.0 - exp(-length(vP - cameraPosition) * uHaze));
-        if (cov < 0.004 && dim > 0.996) discard; c = vec4(g0 * cov, (1.0 - cov) * dim); }` }), floorMesh = new THREE.Mesh(floorGeo, floorMat);
+        if (dim > 0.996) discard; c = vec4(0.0, 0.0, 0.0, dim); }` }), floorMesh = new THREE.Mesh(floorGeo, floorMat);
   floorMesh.position.set(at.x, 0.004, at.z); floorMesh.renderOrder = 1; scene.add(floorMesh); owned.push(floorGeo, floorMat); hideInMirror.push(floorMesh);
   const blobGeo = new THREE.InstancedBufferGeometry(); blobGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], 3)); blobGeo.setIndex([0, 2, 1, 0, 3, 2]);
   const blobMat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcAlphaFactor, uniforms: { uMix: own.uMix },
@@ -164,7 +158,7 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
     fragmentShader: 'precision highp float; in vec2 vQ; in float vK; out vec4 c; void main() { float d = dot(vQ, vQ); if (d > 1.0) discard; c = vec4(0.0, 0.0, 0.0, 1.0 - 0.52 * vK * (1.0 - d) * (1.0 - d)); }' });
   owned.push(blobMat); const blobs = LOD.slice(0, 2).map(l => { const g = new THREE.InstancedBufferGeometry(); g.index = blobGeo.index; g.setAttribute('position', blobGeo.attributes.position); g.setAttribute('iA0', l.geo.attributes.iA0); g.setAttribute('iA1', l.geo.attributes.iA1); const m = new THREE.Mesh(g, blobMat); m.frustumCulled = false; m.renderOrder = 2; scene.add(m); hideInMirror.push(m); owned.push(g); return m; });
 
-  // Terracotta water bowls, as they stand in a row beside the grain
+  // Terracotta water bowls, as they stand in a row beside the birds
   if (bowls.length) {
     const seg = lite ? 14 : 26, lathe = (p) => new THREE.LatheGeometry(p.map(q => new THREE.Vector2(...q)), seg), clay = lathe([[0, 0], [0.085, 0], [0.098, 0.006], [0.150, 0.050], [0.163, 0.066], [0.166, 0.074], [0.161, 0.079], [0.153, 0.076], [0.138, 0.056], [0.085, 0.014], [0, 0.011]]), pool = new THREE.CircleGeometry(0.144, seg).rotateX(-PI / 2).translate(0, 0.062, 0), P = [], N = [], K = [], I = [];
     bowls.forEach(([x, z], b) => { const s = 0.88 + 0.26 * rnd(), a = rnd() * 6; [clay, pool].forEach((g, w) => { const o = P.length / 3, m = new THREE.Matrix4().makeRotationY(a).scale(new THREE.Vector3(s, s * (0.92 + 0.2 * rnd()), s)).setPosition(x, 0.002, z), h = g.clone().applyMatrix4(m), p = h.attributes.position.array, q = h.attributes.normal.array; P.push(...p); N.push(...q); for (let i = 0; i < p.length / 3; i++) K.push(w, b / bowls.length, g.attributes.position.array[i * 3 + 1]); for (const i of h.index.array) I.push(o + i); h.dispose(); }); });
