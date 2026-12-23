@@ -10,7 +10,7 @@ export const SHELF = { x0: -9.6, col: 0.428, cols: 16, tier: 0.345, tiers: 7, y0
 export const PICK = { col: 10, tier: 3, x: SHOP.half - SHELF.depth, y: SHELF.y0 + 3 * SHELF.tier + 0.022, z: SHELF.x0 + 10.5 * SHELF.col, w: SHELF.col - 0.024 };
 export const BENCH = { z0: -7.95, z1: -5.6, depth: 0.66, top: 0.90 };
 export const DECK = { x: -2.06, y: 0.90, z: -6.52 };                                       // centre of the plinth on the bench
-export const STAND = { x: -2.2, y: 0.90, z: -7.22 };                                       // where the sleeve of the playing record leans
+export const STAND = { x: -2.345, y: 0.90, z: -6.965 };                                       // where the sleeve of the playing record leans
 // Bare bulbs, a tube over the drawers and a shaded lamp over the deck: [x, y, z, radius, r, g, b]
 export const BULBS = [[0.25, 2.98, -3.6, 0.06, 6.2, 4.75, 2.95], [0.35, 2.98, -6.1, 0.06, 5.2, 4.0, 2.5], [-0.1, 2.35, -9.0, 0.06, 2.4, 1.85, 1.15], [-1.62, 1.86, -6.62, 0.07, 1.7, 1.3, 0.8]];
 export const TUBE = { x: -2.3, y: 3.25, z0: -5.2, z1: -4.0 };
