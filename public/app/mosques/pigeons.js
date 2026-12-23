@@ -38,6 +38,8 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
   }
 
   let T = 0, aloft = false, cx = at.x, cz = at.z, vsy = 0, ox = 0, oz = 1e3, osp = 0, ovx = 0, ovz = 0, camx = 0, camy = 99, camz = 0, launched = -99, up = 0;
+  const screens = [];                                           // upright things hanging in the air to fly round: { on, x, y, z, ax, az (which way it runs), hw, hh }
+  const crowd = new Float32Array(24), slotOf = (th) => ((th / TAU + 1) * 24 | 0) % 24;
   const DIR = -1;                                               // everyone wheels the same way round
 
   // Fly towards a wanted velocity; k is how briskly, cap the strongest pull in m/s². fx, fz: extra pull (holding a circle)
@@ -46,6 +48,7 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
     // room for the visitor and for the eye that follows them
     for (let q = 0; q < 2; q++) { const dx = px[i] - (q ? camx : ox), dy = py[i] + 0.1 - (q ? camy : vsy + 0.55), dz = pz[i] - (q ? camz : oz), d2 = dx * dx + dy * dy + dz * dz, R = q ? 2.1 : 1.7; if (d2 < R * R) { const d = sqrt(d2) + 1e-3, s = 46 * (1 - d / R) / d; ax += dx * s; ay += dy * s * 0.5; az += dz * s; } }
     for (const o of avoid) { const dx = px[i] - o[0], dz = pz[i] - o[1], R = o[2] + 1.0, d2 = dx * dx + dz * dz; if (d2 < R * R) { const d = sqrt(d2) + 1e-3, s = 40 * (1 - d / R) / d; ax += dx * s; az += dz * s; } }
+    for (const o of screens) if (o.on) { const dy = abs(py[i] + 0.1 - o.y) - o.hh; if (dy > 0.5) continue; const dx = px[i] - o.x, dz = pz[i] - o.z, u = clamp(dx * o.ax + dz * o.az, -o.hw, o.hw), ex = dx - u * o.ax, ez = dz - u * o.az, d = hypot(ex, ez) + 1e-3, R = 1.15; if (d < R) { const s = 95 * (1 - d / R) * (1 - max(0, dy) * 2) / d; cap = max(cap, 21 + 20 * (1 - d / R)); ax += ex * s; az += ez * s; } }
     const m = hypot(ax, ay, az); if (m > cap) { const s = cap / m; ax *= s; ay *= s; az *= s; }
     vx[i] += ax * TICK; vy[i] += ay * TICK; vz[i] += az * TICK; px[i] += vx[i] * TICK; py[i] += vy[i] * TICK; pz[i] += vz[i] * TICK; if (py[i] < 0) { py[i] = 0; if (vy[i] < 0) vy[i] = 0; }
     const hs = hypot(vx[i], vz[i]); if (hs > 0.5) { let d = atan2(vx[i], vz[i]) - yaw[i]; d -= TAU * Math.round(d / TAU); yaw[i] += clamp(d * 0.34, -0.36, 0.36); }
@@ -85,8 +88,9 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
   }
 
   function tick() {
-    T += TICK; up = 0;
-    const gather = smooth(0.2, 1.6, T - launched);
+    T += TICK;
+    const gather = smooth(0.2, 1.6, T - launched); crowd.fill(0); if (up || aloft) for (let i = 0; i < n; i++) if (mode[i] === RING) crowd[slotOf(atan2(px[i] - cx, pz[i] - cz))]++;
+    let total = 0; for (let k = 0; k < 24; k++) total += crowd[k]; up = 0;
     for (let i = 0; i < n; i++) {
       let m = mode[i]; age[i] += TICK;
       if (m === START) { tm[i] -= TICK; peck[i] *= 0.6; pitch[i] += (0.55 - pitch[i]) * 0.25; vx[i] *= 0.8; vz[i] *= 0.8; px[i] += vx[i] * TICK; pz[i] += vz[i] * TICK; gait[i] *= 0.7; if (tm[i] <= 0) { mode[i] = m = BURST; tm[i] = dur[i]; beat[i] = PI * 0.5 + TAU * floor(beat[i] / TAU); } else continue; }
@@ -96,8 +100,8 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
         tm[i] -= TICK; fly(i, wx[i], 3.0 + 1.7 * seed[i], wz[i], 5.5, 24, 0, 0, 1, 9.2, 0.45); fan[i] += (1 - fan[i]) * 0.35; tuck[i] = min(1, tuck[i] + TICK / 0.5); if (tm[i] <= 0) { mode[i] = RING; age[i] = 0; }
       } else if (m === RING) {
         const dx = px[i] - cx, dz = pz[i] - cz, r = hypot(dx, dz) + 1e-3, ux = dx / r, uz = dz / r, th = atan2(dx, dz), s = seed[i] * TAU, g = min(1, age[i] / 1.1);
-        const R = max(ring.r0 - 0.1, ringR[i] + 0.42 * sin(3 * th - 0.8 * T) + 0.40 * sin(0.7 * T + s * 3)), Y = max(0.8, ringY[i] + 0.42 * sin(2 * th + 0.55 * T) + 0.38 * sin(0.9 * T + s * 5)), v = ringV[i] * (1 + 0.10 * sin(0.6 * T + s * 7)), out = clamp((R - r) * 1.9, -2.6, 4.8), tan = v * (0.35 + 0.65 * g) * smooth(0.5, 5, r);
-        glide[i] += TICK; if (glide[i] > 0.35 + seed[i] * 0.9) glide[i] = -(0.9 + rnd() * 3.2); const coast = glide[i] > 0 && Y - py[i] < 0.5 && gather > 0.9, cen = r > 5 ? -v * v / r * smooth(5, 7.4, r) : 0, cl = clamp((Y - py[i]) * 1.7, -1.9, 3.0);
+        const R = max(ring.r0 - 0.1, ringR[i] + 0.42 * sin(3 * th - 0.8 * T) + 0.40 * sin(0.7 * T + s * 3)), Y = max(0.8, ringY[i] + 0.42 * sin(2 * th + 0.55 * T) + 0.38 * sin(0.9 * T + s * 5)), b = slotOf(th), gap = total > 40 ? (crowd[(b + 1) % 24] + crowd[(b + 2) % 24] + crowd[(b + 3) % 24] - crowd[(b + 23) % 24] - crowd[(b + 22) % 24] - crowd[(b + 21) % 24]) / (total / 8) : 0, v = ringV[i] * (1 + 0.10 * sin(0.6 * T + s * 7) + clamp(gap * 0.28, -0.28, 0.28)), out = clamp((R - r) * 1.9, -2.6, 5.4), tan = v * (0.35 + 0.65 * g) * smooth(0.5, 5, r);
+        glide[i] += TICK; if (glide[i] > 0.35 + seed[i] * 0.9) glide[i] = -(0.9 + rnd() * 3.2); const coast = glide[i] > 0 && Y - py[i] < 0.5 && gather > 0.9, cen = r > 5 ? -v * v / r * smooth(5, 7.4, r) : 0, shut = r < 7.1 && screens.some(o => o.on), cl = shut ? clamp((4.3 - py[i]) * 4, 0, 5) : clamp((Y - py[i]) * 1.7, -1.9, 3.0);      // caught inside: up and over the top
         fly(i, ux * out + uz * DIR * tan, cl, uz * out - ux * DIR * tan, 1.6 + 1.7 * g, 21, ux * cen, uz * cen, coast ? 0.03 : clamp(0.50 + cl * 0.16 + (1 - g) * 0.4, 0.4, 1), 6.1 + (1 - g) * 2.4 + max(0, cl) * 0.5, 0.05); fan[i] += (0.10 - fan[i]) * 0.1; tuck[i] = min(1, tuck[i] + TICK / 0.4);
         if (!aloft && (tm[i] -= TICK) <= 0) { mode[i] = LANDING; age[i] = 0; pickHome(i); }
       } else if (m === LANDING) {                               // down in a widening-then-tightening spiral, then stall over the spot
@@ -180,14 +184,15 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
   let acc = 0, started = false;
   for (let i = 0; i < 90; i++) tick(); snap(cur); snap(prev);     // already mid-meal when the visitor arrives
   return {
-    n, uniforms, shadows, solid, ring, at,
+    n, uniforms, shadows, solid, ring, at, screens,
     // Everyone up: the fright spreads outward from (x, z), and the ring forms round it
     launch(x, z) {
       cx = x; cz = z; aloft = true; launched = T;
+      const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => atan2(px[a] - x, pz[a] - z) - atan2(px[b] - x, pz[b] - z)), even = F(); order.forEach((i, k) => { even[i] = k / n * TAU - PI; });      // a crowd scatters into whatever room there is
       for (let i = 0; i < n; i++) {
         if (mode[i] === RING || mode[i] === BURST) continue; const dx = px[i] - x, dz = pz[i] - z, d = hypot(dx, dz) + 1e-3;
         if (mode[i] === LANDING || py[i] > 0.05) { mode[i] = RING; age[i] = 0.2; continue; }
-        const a = atan2(dx, dz) + gauss() * 0.35 + 0.5 * DIR, v = 2.2 + 1.9 * rnd() + max(0, 4.5 - d) * 0.45; wx[i] = sin(a) * v; wz[i] = cos(a) * v; mode[i] = START; tm[i] = d / 13 + rnd() * rnd() * 0.45; dur[i] = 0.34 + 0.30 * rnd(); act[i] = 0;
+        const own = atan2(dx, dz), a = own + clamp(even[i] - own, -1.1, 1.1) + gauss() * 0.3 + 0.5 * DIR, v = 2.2 + 1.9 * rnd() + max(0, 4.5 - d) * 0.45; wx[i] = sin(a) * v; wz[i] = cos(a) * v; mode[i] = START; tm[i] = d / 13 + rnd() * rnd() * 0.45; dur[i] = 0.34 + 0.30 * rnd(); act[i] = 0;
       }
     },
     // …and down again, a few at a time, starting after `wait` seconds
@@ -202,6 +207,6 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site }, 
       if (!lite) LOD[1].mesh.visible = LOD[1].n > 0;
     },
     get aloft() { return aloft; }, get flying() { return up; }, get centre() { return [cx, cz]; },
-    state: { px, py, pz, vx, vy, vz, mode, yaw, bank, pitch, open }, lod: () => LOD.map(l => l.n), studio: () => { LOD.forEach((l, k) => { l.shadow.instanceCount = l.geo.instanceCount; }); bx = -2.6; bz = 60; br = 2; ready = true; drawShadows(1e-9); },
+    state: { px, py, pz, vx, vy, vz, mode, yaw, bank, pitch, open }, lod: () => LOD.map(l => l.n), get ticks() { return Math.round(T / TICK); },
   };
 }

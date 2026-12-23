@@ -8,7 +8,7 @@ const THREE = window.THREE, TAU = Math.PI * 2, { sin, cos, min, max, abs, hypot,
 
 const ORBIT_R = 6.2, ORBIT_Y = 2.05, ORBIT_SPD = 0.04;           // the hall's height and pace; wider, so the trailing camera (4.6 m) rides inside
 const BOX = [2.9, 2.16], BORDER = 0.205;                        // the largest picture, and the moulding round it
-const IN_AT = 1.75, IN_DUR = 1.15, IN_GAP = 0.09, OUT_DUR = 0.75, FOCUS_DUR = 0.62, FOCUS_D = 2.6, LEAVE = 3.4;
+const IN_AT = 2.0, IN_DUR = 1.15, IN_GAP = 0.09, OUT_DUR = 0.75, FOCUS_DUR = 0.62, FOCUS_D = 2.6, LEAVE = 3.4;
 const M = { SAND: 1, MARB: 3, INLAY: 4, RELIEF: 15 };          // finishes, by the ids in tools/mosques/kit.mjs
 
 // ── One frame ── local metres, picture facing +z. aK: finish, tint, occlusion, star lattice (0 none)
@@ -39,7 +39,8 @@ function frameGeometry(w, h, { photo, cell }) {
     const inset = (d) => o.map((p, i) => { const q = o[(i - 1 + o.length) % o.length], r = o[(i + 1) % o.length], x = r[0] - q[0], y = r[1] - q[1], l = hypot(x, y) || 1; return [p[0] - y / l * d, p[1] + x / l * d]; }), lip = inset(0.007), deep = inset(0.012);
     for (let i = 0; i < o.length; i++) { const j = (i + 1) % o.length, k = [M.MARB, 0.62, 1, 0]; quad([[...o[i], Z], [...o[j], Z], [...lip[j], Z - 0.006], [...lip[i], Z - 0.006]], null, k); quad([[...lip[i], Z - 0.006], [...lip[j], Z - 0.006], [...deep[j], Z - D], [...deep[i], Z - D]], null, [M.MARB, 0.5, 0.72, 0]); }
     const d = V(deep); for (const f of THREE.ShapeUtils.triangulateShape(d, [])) tri(f.map(i => [d[i].x, d[i].y, Z - D]), [0, 0, 1], null, [M.MARB, 0.40, 0.90, 1]);
-    const r = min(w, h) * 0.066, c = cell.rose; for (const e of [-1, 1]) { const x = e * (a - r - w * 0.040), y = b - r - h * 0.050; quad([[x - r, y - r, Z + 0.0015], [x + r, y - r, Z + 0.0015], [x + r, y + r, Z + 0.0015], [x - r, y + r, Z + 0.0015]], [[c[0], c[1]], [c[0] + c[2], c[1]], [c[0] + c[2], c[1] + c[3]], [c[0], c[1] + c[3]]], [M.RELIEF, 0.62, 1, 0]); }
+    const r = min(w, h) * 0.066, c = cell.rose; for (const e of [-1, 1]) { const x = e * (a - r - w * 0.040), y = b - r - h * 0.050; const m = 28, at = (i, q) => { const a = i / m * TAU; return [x + cos(a) * r * q, y + sin(a) * r * q]; }, uvOf = ([X, Y]) => [c[0] + c[2] * (0.5 + (X - x) / r * 0.5), c[1] + c[3] * (0.5 + (Y - y) / r * 0.5)], rim = Array.from({ length: m }, (_, i) => at(i, 0.97)); tri(rim.map(p => [...p, Z + 0.0015]), [0, 0, 1], rim.map(uvOf), [M.RELIEF, 0.80, 1, 0]);
+      for (let i = 0; i < m; i++) for (const [q0, z0, q1, z1] of [[1.12, 0, 1.08, 0.005], [1.08, 0.005, 1.02, 0.005], [1.02, 0.005, 0.97, 0.0015]]) quad([[...at(i, q0), Z + z0], [...at(i + 1, q0), Z + z0], [...at(i + 1, q1), Z + z1], [...at(i, q1), Z + z1]], null, [M.MARB, 0.62, 0.95, 0]); }
   }
   const g = new THREE.BufferGeometry(), F = (q, n2) => new THREE.Float32BufferAttribute(q, n2); g.setAttribute('position', F(P, 3)); g.setAttribute('normal', F(N, 3)); g.setAttribute('uv', F(U, 2)); g.setAttribute('aG', F(G, 2)); g.setAttribute('aK', F(K, 4)); g.setIndex(I); g.computeBoundingSphere(); return g;
 }
@@ -60,7 +61,8 @@ function frameMaterial(uniforms, surf, lite) {
   swap('vec3 N = normalize(Ng - (T', `if (vL > 0.5) { vec2 s = vG / 0.215; float aa = length(fwidth(s)), w = 0.020, d = star(s), l = abs(d), r = abs(d + 0.085); float k = max(line(l, w, aa), 0.55 * line(r, 0.008, aa)); alb *= 1.0 - 0.13 * k; alb *= 1.0 - 0.035 * step(d, 0.0);
       ${lite ? '' : 'vec2 e = vec2(0.004, 0.0); float h0 = smoothstep(w * 1.7, w * 0.5, l); bump += vec2(smoothstep(w * 1.7, w * 0.5, abs(star(s + e))) - h0, smoothstep(w * 1.7, w * 0.5, abs(star(s + e.yx))) - h0) * 0.85 / (1.0 + 60.0 * aa);'} }
     vec3 N = normalize(Ng - (T`);
-  swap('shadowAt(vP, Ng) : 0.0;', 'shadowAt(vP, Ng) * flockAt(vP, Ng) : 0.0;');
+  swap('shadowAt(vP, Ng) : 0.0;', 'shadowAt(vP, Ng) * flockAt(vP + Ng * 0.03, Ng) : 0.0;');
+  m.fragmentShader = m.fragmentShader.replace(/smoothstep\(0\.30, 0\.85, vA\)/g, '0.12');                          // no rain-runs on something that has hung here a minute
   return m;
 }
 const photoMaterial = (uniforms) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, uniforms,
@@ -83,7 +85,7 @@ export async function makeCarousel({ scene, owned, lite, hideInMirror }, { flock
   let gone = false; owned.push({ dispose() { gone = true; } });
 
   const frames = photos.map((entry, i) => {
-    const u = { ...flock.uniforms, uShow: { value: 0 }, uNear: { value: 0 }, uHas: { value: 0 }, tPhoto: { value: blank } }, mat = frameMaterial(u, surf, lite), f = { i, entry, u, node: new THREE.Group(), cast: null, slab: null, w: 0, h: 0, show: 0, near: 0, k: 0, push: 0 };
+    const u = { ...flock.uniforms, uShow: { value: 0 }, uNear: { value: 0 }, uHas: { value: 0 }, tPhoto: { value: blank } }, mat = frameMaterial(u, surf, lite), f = { i, entry, u, node: new THREE.Group(), cast: null, slab: null, w: 0, h: 0, show: 0, near: 0, k: 0, screen: { on: false, x: 0, y: 0, z: 0, ax: 1, az: 0, hw: 1, hh: 1 } }; flock.screens.push(f.screen);
     const hit = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ visible: false })); hit.userData.i = i; f.hit = hit; f.node.add(hit); group.add(f.node); owned.push(mat, hit.geometry, hit.material); f.node.visible = false;
     const build = (aspect, photo) => {                          // fit the largest box without stretching
       let w = BOX[0], h = w / aspect; if (h > BOX[1]) { h = BOX[1]; w = h * aspect; } if (f.slab) { f.node.remove(f.slab); f.slab.geometry.dispose(); casts.remove(f.cast); }
@@ -97,24 +99,23 @@ export async function makeCarousel({ scene, owned, lite, hideInMirror }, { flock
   });
 
   // ── State ──
-  let act = null, t = 0, cx = 0, cz = 0, ang = 0, angTo = 0, leaving = false, outT = 0, focus = -1, aimed = -1, warm = 2, guideShut = false;
+  let act = null, t = 0, cx = 0, cz = 0, ang = 0, angTo = 0, leaving = false, focus = -1, aimed = -1, warm = 2, guideShut = false;
   const cam = { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 65, aspect: 1.6 }, v = new THREE.Vector3(), pos = new THREE.Vector3(), look = new THREE.Vector3(), quat = new THREE.Quaternion(), slot = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), ray = new THREE.Raycaster(), eye = new THREE.PerspectiveCamera();
   const slotAt = (i) => ang - i * TAU / N, open = () => act && !leaving && t > IN_AT + IN_DUR * 0.8;
 
   function place(dt, camera) {
     cam.p.copy(camera.position); cam.q.copy(camera.quaternion); cam.fov = camera.fov; cam.aspect = camera.aspect;
-    ang += (angTo - ang) * (1 - exp(-dt * 5.5)); let any = false; if (leaving) outT += dt;
+    ang += (angTo - ang) * (1 - exp(-dt * 5.5));
     for (const f of frames) {
       const j = (f.i % 2 ? N - (f.i + 1) / 2 : f.i / 2), to = leaving ? 0 : t > IN_AT + j * IN_GAP ? 1 : 0; f.k = clamp(f.k + (to ? dt / IN_DUR : -dt / OUT_DUR), 0, 1); f.near = clamp(f.near + (focus === f.i ? dt : -dt) / FOCUS_DUR, 0, 1);
-      const on = f.k > 0; f.node.visible = f.cast.visible = on; if (!on) continue; any = true;
-      const k = ease(f.k), s = ease(f.near), a = slotAt(f.i), R = ORBIT_R + (1 - k) * 1.5; f.u.uShow.value = ease(f.k * 1.5); f.u.uNear.value = s;
-      pos.set(cx + sin(a) * R, ORBIT_Y + (1 - k) * 0.55, cz + cos(a) * R); slot.setFromAxisAngle(UP, a + PI + (1 - k) * 0.5); let scale = 0.86 + 0.14 * k;
+      const on = f.k > 0, sc = f.screen; sc.on = on || (!leaving && t > IN_AT + j * IN_GAP - 1.0); f.node.visible = f.cast.visible = on;      // the birds make way a moment before a frame comes through
+      const k = ease(f.k), s = ease(f.near), a = slotAt(f.i), R = ORBIT_R + (1 - k) * 0.95; f.u.uShow.value = ease(f.k * 1.5); f.u.uNear.value = s;
+      pos.set(cx + sin(a) * R, ORBIT_Y + (1 - k) * 0.55, cz + cos(a) * R); sc.x = pos.x; sc.y = pos.y; sc.z = pos.z; sc.ax = cos(a); sc.az = -sin(a); sc.hw = f.w / 2; sc.hh = f.h / 2; if (!on) continue; slot.setFromAxisAngle(UP, a + PI + (1 - k) * 0.5); let scale = 0.86 + 0.14 * k;
       if (s > 0) {                                              // brought up to the eye, filling the view as in the hall
         const H = 2 * FOCUS_D * Math.tan(cam.fov * PI / 360), fill = min(0.94, 1 - 148 / window.innerHeight), z = min(H * cam.aspect * 0.94 / f.w, H * fill / f.h, 1.15); v.set(0, 0, -1).applyQuaternion(cam.q); look.copy(cam.p).addScaledVector(v, FOCUS_D); pos.lerp(look, s); slot.slerp(cam.q, s); scale += (z - scale) * s;
       }
       f.node.position.copy(pos); f.node.quaternion.copy(slot); f.node.scale.setScalar(scale); f.node.updateMatrixWorld(); f.cast.matrix.copy(f.node.matrixWorld); f.cast.matrixWorld.copy(f.node.matrixWorld);
     }
-    return any;
   }
 
   // ── Aim ── the frame under the pointer, else the one nearest the middle of the view
@@ -135,7 +136,7 @@ export async function makeCarousel({ scene, owned, lite, hideInMirror }, { flock
 
   function begin(visit) {
     const ac = new AbortController(), on = { signal: ac.signal }; let cd = 0.4, kl = true, kr = true, sx = 0, sid = -1;
-    t = 0; leaving = false; outT = 0; focus = aimed = -1; cx = visit.p.x; cz = visit.p.z; ang = angTo = visit.yaw; $('world-hint')?.classList.remove('visible'); flock.launch(cx, cz);
+    t = 0; leaving = false; focus = aimed = -1; cx = visit.p.x; cz = visit.p.z; ang = angTo = visit.yaw; $('world-hint')?.classList.remove('visible'); flock.launch(cx, cz);
     const step = (d) => { if (cd > 0 || !open()) return; cd = 0.28; angTo += d * TAU / N; if (focus >= 0) { focus = (focus + d + N) % N; shown = ''; hud('focus'); } };
     const bring = (i) => { if (i < 0 || cd > 0) return; cd = 0.35; focus = i; pill.classList.remove('on'); hud('focus'); }, letGo = () => { focus = -1; cd = 0.35; hud('orbit'); };
     for (const [b, d] of [[prev, -1], [next, 1]]) { b.addEventListener('click', () => step(d), on); b.addEventListener('touchstart', () => step(d), { ...on, passive: true }); }
@@ -152,7 +153,7 @@ export async function makeCarousel({ scene, owned, lite, hideInMirror }, { flock
           if (focus < 0) {
             const mouse = touch ? -1 : under(input.point); aimed = mouse >= 0 ? mouse : central(); if (input.tap && cd <= 0) { const h = under(input.tap); if (h >= 0) bring(h); else if (touch) act.dismiss(); else bring(aimed); } else if (input.use) bring(aimed);
           } else if (cd <= 0 && touch && input.tap) letGo();
-          if (focus < 0 && aimed >= 0 && !leaving) { v.copy(frames[aimed].node.position); v.y += frames[aimed].h / 2 + 0.16; v.project(eye); pill.style.left = clamp((v.x * 0.5 + 0.5) * 100, 8, 92) + '%'; pill.style.top = clamp((0.5 - v.y * 0.5) * 100, 5, 90) + '%'; pill.classList.toggle('on', v.z < 1); } else pill.classList.remove('on');
+          if (focus < 0 && aimed >= 0 && !leaving) { v.copy(frames[aimed].node.position); v.y -= frames[aimed].h / 2 + 0.20; v.project(eye); pill.style.left = clamp((v.x * 0.5 + 0.5) * 100, 8, 92) + '%'; pill.style.top = clamp((0.5 - v.y * 0.5) * 100, 5, 90) + '%'; pill.classList.toggle('on', v.z < 1); } else pill.classList.remove('on');
         }
         if (leaving && frames.every(f => f.k <= 0)) { act.end(); return false; }
       },
@@ -167,7 +168,7 @@ export async function makeCarousel({ scene, owned, lite, hideInMirror }, { flock
     spot: { x: flock.at.x, z: flock.at.z, r, label, open: begin, frames, flock, state: () => ({ t, focus, aimed, leaving, ang, cx, cz }) },
     update(dt, camera) {
       if (warm > 0) { warm--; for (const f of frames) { f.node.visible = f.cast.visible = true; f.u.uShow.value = 0; f.node.position.set(flock.at.x, -3, flock.at.z); f.node.updateMatrixWorld(); } if (!warm) for (const f of frames) f.node.visible = f.cast.visible = false; return; }        // first frames, behind the veil: compile and upload everything
-      if (act || frames.some(f => f.k > 0)) place(dt, camera);
+      if (act) place(dt, camera);
     },
   };
 }
