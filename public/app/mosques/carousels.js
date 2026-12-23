@@ -8,6 +8,7 @@ import { makeShade, outdoors } from './moving-shade.js';
 import { makeFlock } from './pigeons.js';
 import { LIT } from './pigeon-model.js';
 import { makeMarker } from './marker.js';
+import { makeTrail } from './trail.js';
 import { bar, prompt } from '../guide.js';
 const THREE = window.THREE, TAU = Math.PI * 2, { sin, cos, min, max, abs, hypot, exp, PI } = Math, clamp = (v, a, b) => max(a, min(b, v)), ease = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
@@ -15,9 +16,9 @@ const THREE = window.THREE, TAU = Math.PI * 2, { sin, cos, min, max, abs, hypot,
 //   r, y      radius, and height over the floor      size   of the frames       from   seconds before the first one shows
 //   roam      how far off the middle the circle may be centred on the visitor   leave  how far they can walk from its centre before it closes
 //   close     0..0.5: bring the camera this much of the way in to the visitor, where walls leave no room for a wide circle
-const ORBIT = { r: 6.2, y: 2.05, size: 1, from: 2.0, roam: Infinity, leave: 3.4, close: 0 }, SPIN = 0.04;
+const ORBIT = { r: 6.2, y: 2.05, size: 1, from: 0.9, roam: Infinity, leave: 3.4, close: 0 }, SPIN = 0.04;
 const BOX = [2.9, 2.16], BORDER = 0.205;                        // the largest picture, and the moulding round it
-const IN_DUR = 1.15, IN_GAP = 0.09, OUT_DUR = 0.75, FOCUS_DUR = 0.62, FOCUS_D = 2.6, LOAD = 24, DROP = 34;
+const IN_DUR = 0.85, IN_GAP = 0.06, OUT_DUR = 0.75, FOCUS_DUR = 0.62, FOCUS_D = 2.6, LOAD = 24, DROP = 34;
 const M = { SAND: 1, MARB: 3, INLAY: 4, RELIEF: 15 };          // finishes, by the ids in tools/mosques/kit.mjs
 
 // ── One frame ── local metres, picture facing +z. aK: finish, tint, occlusion, star lattice (0 none)
@@ -95,7 +96,7 @@ function floorShade({ scene, owned, hideInMirror }, n, y) {
 //   atlas { net, star, rose }  cells of the ornament atlas, [u, v, width, height]
 //   places [{ name, at: { x, y = 0, z }, photos, r, label, orbit, star, birds, light }]
 //     photos  one entry a frame, see jama-masjid-photos.js      r   how near the prompt appears       orbit  whatever differs from ORBIT
-//     star    { size, glow }         birds  makeFlock's options, or nothing          light  as makeShade takes it; left out, the open sky and sun
+//     marker  { solid, size, title, colour }, see marker.js         birds  makeFlock's options, or nothing          light  as makeShade takes it; left out, the open sky and sun
 //             light.steady: indoors the eye closes down on turning to the daylight, which would leave the frames as silhouettes. Their light rises to match, so they look this bright whichever way one faces
 export async function makeCarousels(kit, { site, surf, atlas, places: list }) {
   const { scene, owned, lite, hideInMirror } = kit, kept = new Map(), share = (k, make) => { if (!kept.has(k)) kept.set(k, make()); return kept.get(k); }, all = { ...kit, site, share };
@@ -109,8 +110,9 @@ export async function makeCarousels(kit, { site, surf, atlas, places: list }) {
   // ── Places ──
   const places = list.map((q) => {
     const at = { y: 0, ...q.at }, flock = q.birds ? makeFlock(all, { ...q.birds, at }) : null, shade = flock ? flock.shade : makeShade({ ...kit, S }, q.light || outdoors(LIGHT[site]), q.light ? 0 : lite ? 1024 : 2048);
-    return { name: q.name, light: q.light, at, flock, shade, photos: q.photos, orbit: { ...ORBIT, ...q.orbit }, label: q.label || 'Open the exhibition', r: q.r || 3.8, floor: q.light ? floorShade(kit, q.photos.length + 1, at.y) : null, pics: null, marker: makeMarker({ ...all, S }, { at, ...q.star, shade, flock, material: (u) => frameMaterial(u, surf, lite) }) };
+    return { name: q.name, light: q.light, at, flock, shade, photos: q.photos, orbit: { ...ORBIT, ...q.orbit }, label: q.label || 'Open the exhibition', r: q.r || 3.8, floor: q.light ? floorShade(kit, q.photos.length + 1, at.y) : null, pics: null, marker: makeMarker({ ...all, S }, { at, r: q.r || 3.8, indoors: !!q.light, flock, ...q.marker }) };
   });
+  const trail = makeTrail(kit, places.map(P => ({ ...P.at, r: P.r, marker: P.marker })));     // over the paving to the next one not yet opened
   const usual = (i) => i % 2 ? 3 / 4 : 4 / 3, shape = (aspect, photo) => {      // the largest that fits the box, without stretching
     let w = BOX[0], h = w / aspect; if (h > BOX[1]) { h = BOX[1]; w = h * aspect; } return share(`frame ${w.toFixed(3)} ${h.toFixed(3)} ${photo}`, () => { const g = frameGeometry(w, h, { photo, cell: atlas }); g.size = [w, h]; owned.push(g); return g; });
   };
@@ -144,11 +146,13 @@ export async function makeCarousels(kit, { site, surf, atlas, places: list }) {
   function comeCloser(dt, camera) {
     const to = act && !leaving ? now.orbit.close : 0; if (!near && !to) return; near = to > near ? min(to, near + dt * to / 1.1) : max(to, near - dt * 0.5); const o = S.uOrb.value; look.set(o.x, o.y + 0.45, o.z); const c = to || 0.5; camera.position.lerp(look, min(ease(near / c) * c, max(0, 1 - 2.1 / look.distanceTo(camera.position))));
   }
+  // Is a bird about to be where this frame comes through? Then it waits a moment, and the others go first
+  function birdAt(f) { const F = now.flock, o = f.screen; if (!F) return false; const { px, py, pz, vx, vy, vz } = F.state; for (let i = 0; i < F.n; i++) for (let q = 0; q < 5; q++) { const w = q * 0.15, x = px[i] + vx[i] * w - o.x, y = py[i] + 0.1 + vy[i] * w - o.y, z = pz[i] + vz[i] * w - o.z; if (abs(x * o.ax + z * o.az) < o.hw + 0.35 && abs(y) < o.hh + 0.35 && abs(x * o.az - z * o.ax) < 0.6) return true; } return false; }
   function place(dt, camera) {
     cam.p.copy(camera.position); cam.q.copy(camera.quaternion); cam.fov = camera.fov; cam.aspect = camera.aspect; const O = now.orbit, reach = FOCUS_D * (1 - 0.6 * O.close);      // a frame brought close stops short of the visitor's lamp
     ang += (angTo - ang) * (1 - exp(-dt * 5.5));
     for (const f of frames) if (f.i < N) {
-      const j = (f.i % 2 ? N - (f.i + 1) / 2 : f.i / 2), due = O.from + j * IN_GAP, to = !leaving && t > due; f.k = clamp(f.k + (to ? dt / IN_DUR : -dt / OUT_DUR), 0, 1); f.near = clamp(f.near + (focus === f.i ? dt : -dt) / FOCUS_DUR, 0, 1);
+      const j = (f.i % 2 ? N - (f.i + 1) / 2 : f.i / 2), due = O.from + j * IN_GAP, to = !leaving && t > due && (f.k > 0 || t > due + 0.7 || !birdAt(f)); f.k = clamp(f.k + (to ? dt / IN_DUR : -dt / OUT_DUR), 0, 1); f.near = clamp(f.near + (focus === f.i ? dt : -dt) / FOCUS_DUR, 0, 1);
       const on = f.k > 0, sc = f.screen; sc.on = on || (!leaving && t > due - 1.0); f.node.visible = f.cast.visible = on;      // the birds make way a moment before a frame comes through
       const k = ease(f.k), s = ease(f.near), a = slotAt(f.i), R = O.r + (1 - k) * 0.95 * O.size, y = now.at.y + O.y; f.u.uShow.value = ease(f.k * 1.5); f.u.uNear.value = s; let scale = O.size * (0.86 + 0.14 * k);
       pos.set(cx + sin(a) * R, y + (1 - k) * 0.55 * O.size, cz + cos(a) * R); sc.x = pos.x; sc.y = pos.y; sc.z = pos.z; sc.ax = cos(a); sc.az = -sin(a); sc.hw = f.w / 2 * O.size; sc.hh = f.h / 2 * O.size; now.floor?.put(f.i, pos.x, pos.z, a, on ? 0.34 * k * (1 - s) : 0, f.w * O.size * 0.72, 0.62); if (!on) continue; slot.setFromAxisAngle(UP, a + PI + (1 - k) * 0.5);
@@ -176,7 +180,7 @@ export async function makeCarousels(kit, { site, surf, atlas, places: list }) {
 
   function begin(P, visit) {
     const ac = new AbortController(), on = { signal: ac.signal }; let cd = 0.4, kl = true, kr = true, sx = 0, sid = -1;
-    t = 0; leaving = false; focus = aimed = -1; dress(P); { const dx = visit.p.x - P.at.x, dz = visit.p.z - P.at.z, d = hypot(dx, dz), k = d > P.orbit.roam ? P.orbit.roam / d : 1; cx = P.at.x + dx * k; cz = P.at.z + dz * k; } ang = angTo = visit.yaw; P.flock?.launch(cx, cz);
+    t = 0; leaving = false; focus = aimed = -1; dress(P); { const dx = visit.p.x - P.at.x, dz = visit.p.z - P.at.z, d = hypot(dx, dz), k = d > P.orbit.roam ? P.orbit.roam / d : 1; cx = P.at.x + dx * k; cz = P.at.z + dz * k; } ang = angTo = visit.yaw; P.marker.seen(); P.flock?.launch(cx, cz);
     const step = (d) => { if (cd > 0 || !open()) return; cd = 0.28; angTo += d * TAU / N; if (focus >= 0) { focus = (focus + d + N) % N; shown = ''; hud('focus'); } };
     const bring = (i) => { if (i < 0 || cd > 0) return; cd = 0.35; focus = i; pill.classList.remove('visible'); hud('focus'); }, letGo = () => { focus = -1; cd = 0.35; hud('orbit'); };
     for (const [b, d] of [[prev, -1], [next, 1]]) { b.addEventListener('click', () => step(d), on); b.addEventListener('touchstart', () => step(d), { ...on, passive: true }); }
@@ -205,10 +209,11 @@ export async function makeCarousels(kit, { site, surf, atlas, places: list }) {
   }
 
   return {
-    spots: places.map((P) => ({ x: P.at.x, z: P.at.z, r: P.r, label: P.label, open: (visit) => begin(P, visit), name: P.name, frames: frames.slice(0, P.photos.length), flock: P.flock, orbit: P.orbit, floor: P.at.y, state: () => ({ t, focus, aimed, leaving, ang, cx, cz }) })),
+    trail, spots: places.map((P) => ({ x: P.at.x, z: P.at.z, r: P.r, label: P.label, open: (visit) => begin(P, visit), name: P.name, frames: frames.slice(0, P.photos.length), flock: P.flock, orbit: P.orbit, floor: P.at.y, state: () => ({ t, focus, aimed, leaving, ang, cx, cz }) })),
     update(dt, camera) {
       if (warm > 0) { warm--; for (const f of frames) { f.node.visible = f.cast.visible = true; f.u.uShow.value = 0; f.node.position.set(places[0].at.x, -3, places[0].at.z); f.node.updateMatrixWorld(); } if (!warm) for (const f of frames) f.node.visible = f.cast.visible = false; else places[0].shade.scene.add(casts); }        // first frames, behind the veil: compile and upload everything
       else { comeCloser(dt, camera); if (act) place(dt, camera); }
+      trail.update(dt, !!act);
       for (const P of places) {
         if (P.light?.steady) steady(P, P.light);
         P.marker.update(dt, now === P, camera); P.floor?.put(P.photos.length, P.at.x, P.at.z, 0, 0.42 * P.marker.here, 0.85, 0.85); P.flock?.update(dt, camera);

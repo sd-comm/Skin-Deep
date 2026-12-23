@@ -68,8 +68,8 @@ export const bar = {
 export const prompt = (label, or = 'or click') => `${isMobile ? ICONS['@tap'] : caps('Space')}<span>${esc(label)}</span>${or ? `<small>${esc(or)}</small>` : ''}`;
 
 // ══ THE WALKING GUIDE ══ the hall's and the mosques' bar. It steps back once the visitor is under way and returns when they stand still.
-export function walking(el, items) {
-  fill(el, items); let busy = 0, still = 0, easy = false;
+export function walking(el, items, line) {
+  fill(el, items, line); let busy = 0, still = 0, easy = false;
   return (dt, active) => {
     if (active) { busy += dt; still = 0; } else still += dt;
     const want = easy ? still < 6 : busy > 4; if (want === easy) return;

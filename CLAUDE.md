@@ -56,8 +56,10 @@ public/                          — Cloudflare Pages web root (the deployed sit
       hawker-*.js             — the hawker stall across the street (see "The hawker stall" below)
       jama-masjid.js, sultan-mosque.js — one site's data and furnishings (chandeliers, fans, birds)
       pigeons.js, pigeon-model.js — a flock for any courtyard: feeds, parts for the visitor, wheels in a ring, lands
-      marker.js — the floating star: a mosque's version of the hall's pieces, saying "there is an exhibition here"
-      carousels.js — photo carousels under those stars, with or without birds; jama-masjid-photos.js lists what hangs in the frames
+      marker.js — the hall's own pieces floating in a mosque, with a caption, an arrow and a ring on the ground: "there is an exhibition here"
+      trail.js — arrows along the ground from the visitor to the nearest marker not opened yet
+      signs.js — captions, arrow and halo shared by the markers and the shops' guides
+      carousels.js — photo carousels under those markers, with or without birds; jama-masjid-photos.js lists what hangs in the frames
       moving-shade.js — ambient light and a live shadow map for things that weren't there at the bake
       *-surfaces.js — that site's finishes
     photo-worker.js — fetch + decode + flip photos off the main thread
@@ -228,6 +230,7 @@ the mosque with the `SITE` environment variable (default `jama-masjid`), e.g. `S
 | `node visit.mjs out` | 1080p frame times, drag/touch look, leaks across re-entry (`MOBILE=1`) |
 | `node hall.mjs out` | end-to-end: hall → door → mosque → back, with frame times (`MOBILE=1`) |
 | `node doors.mjs [door] [out]` | walks into every hall doorway off-centre and at an angle: right mosque opens, nothing pushes the visitor sideways |
+| `node trail.mjs outDir [m]` | follows the ground arrows from the gate to all three exhibitions and opens each (`m` for a phone) |
 | `PLACE=0\|1\|2 node flock.mjs out [seq] [use] [path] [stone] [perf]` | one carousel of Jama Masjid (0 east court, 1 far court, 2 prayer hall): take-off and landing stills, every control, bird path continuity, distance from frames and camera to the building's mesh, frame times and leaks (`MOBILE=1`) |
 
 - **Re-bake after any change to geometry or `light.js`**; shader-only changes in `stone.js` don't need it.
@@ -242,16 +245,22 @@ the mosque with the `SITE` environment variable (default `jama-masjid`), e.g. `S
   visitor can walk right up to that whole wall. Never reposition them to fit a doorway; it reads as a glitch.
 - Anything lying on the hall floor must sit wholly above y = 0. The hall is drawn again mirrored, so a slab centred on the floor z-fights its reflection.
 - Headless frame times read 33 ms when the laptop is on battery saver; compare with a blank page before suspecting the scene.
-- **The three carousels** (Jama Masjid: two among pigeons in the court, one alone in the prayer hall's north bay) are a list of `places` in
+- **The three carousels** (Jama Masjid: two among pigeons in the court, one alone under the prayer hall's chandelier) are a list of `places` in
   `jama-masjid.js`, handed to `makeCarousels`. Fill a frame by replacing a `null` in that carousel's list in `jama-masjid-photos.js` with
   `{ image, title, caption }`; the frame takes the picture's shape. Photos load as the visitor comes within 24 m and are freed past 34 m.
-- A place without `birds` is just star and frames. Indoors give it `light` (irradiance read off the bake round it) and an `orbit` that fits:
+- A place without `birds` is just marker and frames. Indoors give it `light` (irradiance read off the bake round it) and an `orbit` that fits:
   `size` and `r` for the frames, `roam` so the circle stays near the middle of the bay, `close` to bring the camera in. Then run `flock.mjs stone`.
 - Only one carousel is open at a time (`door.js` runs one act), so all places share one set of frames, dressed by `dress(P)`.
 - The flocks are a large handful on purpose (54 and 42 birds; 36 and 28 on mobile): several hundred felt like an infestation. In the air they fly as
   small groups spaced round the circle, so the ring stays airy. Keep the paving clean: birdseed was taken for a yellow stain, and the star's own shadow
-  looked like one too, so the star casts none.
+  looked like one too, so the markers cast none.
 - A flock behind the camera or over 52 m off, with every bird down, isn't simulated or redrawn.
+- **Markers use the hall's solids and glass** (`pieceGeometry`, `STUDIO`) so visitors recognise them: `octa` blue, `dodeca` violet, `ring` turquoise. Each
+  place has its own. No gold, and **no political symbols**: the lotus (BJP), lantern, kite, crescent, hand and bicycle are Indian party symbols.
+- `trail.js` finds a route over the collision map (up steps and kerbs, round the tank), redraws it when the visitor strays 3 m, and ends when all are opened.
+  What was opened is remembered until the page reloads. The line in the walking bar is `hint` in the site file.
+- Frames start 0.9 s after take-off; `birdAt` holds back any frame a bird is about to cross. After changing either, run `flock.mjs path` several times: `frame` must stay over 0.
+- The chandelier dissolves when the camera rises into it (`uShow`).
 - `marker.js` brightens as the visitor nears, lifts away while its carousel is open and settles again after. It has no collision.
 - Birds only ever move by their own velocity (`fly` in `pigeons.js`, 30 ticks a second, blended on the GPU). Never set a position at a change of mode;
   steer instead, or the bird visibly jumps. `flock.screens` are the upright things they fly round.

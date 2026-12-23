@@ -186,7 +186,7 @@ export function makeFlock({ renderer, scene, owned, lite, hideInMirror, site, sh
       for (let i = 0; i < n; i++) {
         if (mode[i] === RING || mode[i] === BURST) continue; const dx = px[i] - x, dz = pz[i] - z, d = hypot(dx, dz) + 1e-3;
         if (mode[i] === LANDING || py[i] > 0.05) { mode[i] = RING; age[i] = 0.2; continue; }
-        const own = atan2(dx, dz), a = own + clamp(even[i] - own, -1.1, 1.1) + gauss() * 0.3 + 0.5 * DIR, v = 2.2 + 1.9 * rnd() + max(0, 4.5 - d) * 0.45; wx[i] = sin(a) * v; wz[i] = cos(a) * v; mode[i] = START; tm[i] = d / 13 + rnd() * rnd() * 0.45; dur[i] = 0.34 + 0.30 * rnd(); act[i] = 0;
+        const own = atan2(dx, dz), a = own + clamp(even[i] - own, -1.1, 1.1) + gauss() * 0.3 + 0.5 * DIR, v = 2.8 + 1.9 * rnd() + max(0, 4.5 - d) * 0.6; wx[i] = sin(a) * v; wz[i] = cos(a) * v; mode[i] = START; tm[i] = d / 24 + rnd() * rnd() * 0.22; dur[i] = 0.30 + 0.24 * rnd(); act[i] = 0;
       }
     },
     // …and down again, a few at a time, starting after `wait` seconds

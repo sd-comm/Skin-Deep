@@ -185,10 +185,10 @@ export const waterMaterial = (tex) => new THREE.RawShaderMaterial({ glslVersion:
       vec3 a = film(deep + vec3(6.0, 5.2, 4.2) * g); c = vec4(a * (1.0 - F) + refl * F + film(vec3(6.0, 5.2, 4.2) * g) * 0.5, 1.0); }` });
 
 // ── Crystal and brass ── instanced beads for the chandeliers (lit by the chamber's own baked light, passed as uE)
-export const beadMaterial = (E) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: { ...S, uE: { value: E } },
+export const beadMaterial = (E) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: { ...S, uE: { value: E }, uShow: { value: 1 } },      // uShow < 1 dissolves it
   vertexShader: 'precision highp float; in vec3 position, normal; in vec4 iPos; in vec2 iKind; uniform mat4 modelMatrix, viewMatrix, projectionMatrix; out vec3 vP, vN; out vec2 vK; void main() { float a = iKind.x * 6.283, c = cos(a), s = sin(a); mat3 R = mat3(c, 0, -s, 0, 1, 0, s, 0, c); vec4 p = modelMatrix * vec4(R * position * iPos.w + iPos.xyz, 1.0); vP = p.xyz; vN = R * normal; vK = iKind; gl_Position = projectionMatrix * viewMatrix * p; }',
-  fragmentShader: `${COMMON} in vec3 vP, vN; in vec2 vK; uniform vec3 cameraPosition, uE; out vec4 c;
-    void main() { vec3 N = normalize(vN), V = normalize(cameraPosition - vP), R = reflect(-V, N); float f = pow(1.0 - max(dot(N, V), 0.0), 3.0), e = smoothstep(0.35, 0.95, R.z) * smoothstep(0.7, -0.1, abs(R.y - 0.05)); vec3 E = uE * 0.32, col;
+  fragmentShader: `${COMMON} in vec3 vP, vN; in vec2 vK; uniform vec3 cameraPosition, uE; uniform float uShow; out vec4 c;
+    void main() { if (uShow < 1.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) >= uShow) discard; vec3 N = normalize(vN), V = normalize(cameraPosition - vP), R = reflect(-V, N); float f = pow(1.0 - max(dot(N, V), 0.0), 3.0), e = smoothstep(0.35, 0.95, R.z) * smoothstep(0.7, -0.1, abs(R.y - 0.05)); vec3 E = uE * 0.32, col;
       if (vK.y < 0.5) { float g = fract(sin(dot(floor(R * 5.0) + vK.x * 40.0, vec3(12.9, 78.2, 37.7))) * 43758.5); col = E * vec3(0.95, 0.90, 0.78) * (0.42 + 0.5 * N.z) + vec3(1.0, 0.92, 0.80) * (0.08 + 0.85 * f) * e * 0.8 + vec3(1.2, 1.05, 0.85) * step(0.955, g) * 0.9; }
       else { col = vec3(0.60, 0.40, 0.16) * (E * 1.3 + vec3(1.0, 0.9, 0.75) * e * 0.9 + 0.25 * E * max(R.y, 0.0)); }
       c = vec4(film(haze(col, vP, cameraPosition)), 1.0); }` });

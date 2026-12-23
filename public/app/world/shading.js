@@ -39,7 +39,7 @@ const VERT_WORLD = /* glsl */`
 `;
 
 // A dark hall as a reflection source: overhead softbox, a ring of warm lamp strips, a low horizon.
-const STUDIO = /* glsl */`
+export const STUDIO = /* glsl */`
   vec3 studio(vec3 d) {
     float up = d.y;
     vec3 c = mix(vec3(0.030, 0.019, 0.012), vec3(0.13, 0.095, 0.065), smoothstep(-0.3, 1.0, up));

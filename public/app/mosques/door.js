@@ -3,7 +3,7 @@
 // doors and that a "world" can take over the frame loop; everything heavy loads when a visitor walks up.
 // To add a mosque: write a site file like jama-masjid.js, add an entry to MOSQUES, and give hall.js its bay.
 import { core } from '../core.js';
-import { walking, prompt, WALK } from '../guide.js';
+import { fill, walking, prompt, WALK } from '../guide.js';
 import { U } from '../world/shading.js';
 import { buildOrb } from '../world/pieces.js';
 import { DOORS } from '../world/hall.js';
@@ -105,13 +105,15 @@ function makeVisit(m, site, title) {
   window.addEventListener('pointermove', (e) => { if (!drag || e.pointerId !== drag.id) return; if (!act?.holds) look(e.clientX - drag.x, e.clientY - drag.y, isMobile ? 0.0042 : 0.0030); drag.x = e.clientX; drag.y = e.clientY; }, on);
   for (const n of ['pointerup', 'pointercancel']) window.addEventListener(n, (e) => { if (drag && e.pointerId === drag.id) drag = null; }, on);
   const touch = el.style.touchAction; el.style.touchAction = 'none'; el.style.cursor = 'grab';
-  const guide = walking(elHint, isMobile ? WALK : [['W A S D', 'Walk'], ['← ↑ ↓ →', 'Look around'], ['Shift', 'Go faster'], ['Esc', 'Main hall']]);
+  const ways = isMobile ? WALK : [['W A S D', 'Walk'], ['← ↑ ↓ →', 'Look around'], ['Shift', 'Go faster'], ['Esc', 'Main hall']]; let hint = m.trail?.finished ? '' : site.hint; const guide = walking(elHint, ways, hint);
   return {
     greet() { elHint.classList.add('visible'); },
     end() { act?.end?.(); act = null; offer(null); ac.abort(); body.dispose(); elHint.classList.remove('visible'); el.style.touchAction = touch; el.style.cursor = ''; },
     frame(dt, t) {
       const w = window.innerWidth, h = window.innerHeight; if (w !== W || h !== H) { W = w; H = h; cam.aspect = w / h; cam.fov = baseFov = w < h ? 74 : 65; cam.updateProjectionMatrix(); }
-      const held = !!act?.holds; elHint.classList.toggle('aside', !!act); guide(dt, !act && (moved || keys.ArrowLeft || keys.ArrowRight || keys.ArrowUp || keys.ArrowDown || vx * vx + vz * vz > 0.5)); moved = false;
+      const held = !!act?.holds; elHint.classList.toggle('aside', !!act || (isMobile && !!near));      // on a phone the two would overlap
+      if (hint && m.trail?.finished) fill(elHint, ways, hint = '');      // everything has been opened: nothing left to follow
+      guide(dt, !act && (moved || keys.ArrowLeft || keys.ArrowRight || keys.ArrowUp || keys.ArrowDown || vx * vx + vz * vz > 0.5)); moved = false;
       if (!held) { if (keys.ArrowLeft) tyaw += 2.2 * dt; if (keys.ArrowRight) tyaw -= 2.2 * dt; if (keys.ArrowUp) tpitch = Math.min(HIGH, tpitch + 1.2 * dt); if (keys.ArrowDown) tpitch = Math.max(LOW, tpitch - 1.2 * dt); }
       const e = 1 - Math.exp(-dt * 12); yaw += (tyaw - yaw) * e; pitch += (tpitch - pitch) * e;
       let f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0); const j = core.joystick; if (j.active) { f -= j.dy / 60; s += j.dx / 60; } if (held) f = s = 0;

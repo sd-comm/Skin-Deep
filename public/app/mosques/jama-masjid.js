@@ -11,6 +11,7 @@ const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a
 export const site = {
   id: 'jama-masjid', title: 'Jama Masjid', place: 'Old Delhi', built: '1650–1656',
   model: at('model.bin'), ornament: at('ornament.webp'), net: cell(3472, 16, 512, 512), musalla: cell(2880, 1616, 520, 1040),
+  hint: 'Follow the arrows to a floating shape, then open its photos.',
   pool: { x: 0, z: 31, hx: 7.1, hz: 6.4, water: 0.40 }, shadow: { at: [0, 6, 30], r: 76, k: 0.80 },
   surf, hall: [33, 0],                                                                                // half-width and front of the roofed hall
   spawn: { x: 0, z: 70, yaw: Math.PI, pitch: 0.16 },
@@ -47,14 +48,16 @@ export const site = {
     // ── Carousels ── two among pigeons in the court, one alone in the prayer hall
     const rings = await makeCarousels(kit, { site: 'jama-masjid', surf, atlas: { net: cell(3472, 16, 512, 512), star: cell(1232, 16, 240, 240), rose: cell(1776, 16, 480, 480) }, places: [
       // where they are fed: open paving short of the tank, just clear of the east gate's shadow
-      { name: 'court', photos: COURT, at: { x: -2.6, z: 53.4 }, birds: { bowls: [[-4.7, 56.5], [-3.4, 56.9], [-1.9, 56.6]], avoid: [[-7.8, 38.2, 0.4], [7.8, 38.2, 0.4], [0, 37.5, 1.4]] } },
+      { name: 'court', photos: COURT, at: { x: -2.6, z: 53.4 }, marker: { solid: 'octa', title: 'Photos: the courtyard' }, birds: { bowls: [[-4.7, 56.5], [-3.4, 56.9], [-1.9, 56.6]], avoid: [[-7.8, 38.2, 0.4], [7.8, 38.2, 0.4], [0, 37.5, 1.4]] } },
       // past the tank on the way to the north steps: a smaller, looser party, strung out in the sun, paler, wheeling the other way
-      { name: 'far court', photos: FAR_COURT, at: { x: 26, z: 21 }, birds: { count: lite ? 28 : 42, seed: 9176, dir: 1, teams: lite ? 6 : 7, coats: [0.30, 0.22, 0.08, 0.16, 0.24], spread: [1.8, 1.6], groups: [[-1.75, 0.95, 0.34, 0.26, 0.24], [-0.85, -0.65, 0.36, 0.24, 0.18], [0.70, -1.00, 0.30, 0.26, 0.20], [1.75, 0.15, 0.30, 0.38, 0.22], [0.2, 0.5, 1.8, 1.3, 0.16]] } },
-      // the wide bay up those steps, under the north dome: off the axis of the great mihrab, 5.5 m clear all round to the piers.
+      { name: 'far court', photos: FAR_COURT, at: { x: 26, z: 21 }, marker: { solid: 'dodeca', title: 'Photos: the north court' }, birds: { count: lite ? 28 : 42, seed: 9176, dir: 1, teams: lite ? 6 : 7, coats: [0.30, 0.22, 0.08, 0.16, 0.24], spread: [1.8, 1.6], groups: [[-1.75, 0.95, 0.34, 0.26, 0.24], [-0.85, -0.65, 0.36, 0.24, 0.18], [0.70, -1.00, 0.30, 0.26, 0.20], [1.75, 0.15, 0.30, 0.38, 0.22], [0.2, 0.5, 1.8, 1.3, 0.16]] } },
+      // the middle of the prayer hall, right under the chandelier (its tip is 3.4 m up): the crystal hovers below it, frames circle clear of it and over the rope posts.
       // light: what the bake left on the walls, floor and vault of this bay
-      { name: 'prayer hall', photos: PRAYER_HALL, at: { x: 20.4, y: 1.15, z: -16.5 }, r: 2.4, star: { size: 1.0, glow: 1.7 }, orbit: { r: 4.2, y: 1.75, size: 0.7, from: 0.45, roam: 0.5, leave: 2.7, close: 0.5 },
-        light: { up: [0.088, 0.070, 0.066], side: [0.074, 0.054, 0.048], down: [0.050, 0.034, 0.029], lean: [0.26, 0.34], key: [0.45, 0.25, 0.85], open: 0.5, steady: 6.5 } },
+      { name: 'prayer hall', photos: PRAYER_HALL, at: { x: 0, y: 1.15, z: -16.5 }, r: 2.4, marker: { solid: 'ring', size: 0.92, y: 1.85, under: true, title: 'Photos: the prayer hall' }, orbit: { r: 4.0, y: 2.05, size: 0.7, from: 0.2, roam: 0.5, leave: 2.7, close: 0.5 },
+        light: { up: [0.190, 0.155, 0.145], side: [0.165, 0.120, 0.105], down: [0.110, 0.075, 0.064], lean: [0.26, 0.34], key: [0.45, 0.25, 0.85], open: 0.5, steady: 6.5 } },
     ] });
-    return { spots: rings.spots, update(dt, t, cam) { group.visible = cam.position.z < 45; rings.update(dt, cam); } };
+    return { spots: rings.spots, trail: rings.trail, update(dt, t, cam) {       // the visitor's camera can rise into it, looking down on the exhibition below: it clears out of the way
+      const c = cam.position, y = c.y - Y, r = y > 1.7 ? 0.1 : y > 0.1 ? 1.95 - 1.05 * (y - 0.1) : y > -1.5 ? Math.max(0.1, 1.95 + 1.3 * (y - 0.1)) : 0.1, d = Math.max(Math.hypot(c.x, c.z + 16.5) - r, -1.55 - y, y - 1.9), show = Math.min(1, Math.max(0, (d - 0.25) / 0.6));
+      mat.uniforms.uShow.value = show; group.visible = c.z < 45 && show > 0; rings.update(dt, cam); } };
   },
 };
