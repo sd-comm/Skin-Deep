@@ -51,6 +51,7 @@ public/                          — Cloudflare Pages web root (the deployed sit
       door.js      — the doorways, the veil, and the visit: the hall's orb and trailing camera; the only part loaded up front
       mosque.js    — builds any mosque from its baked model: shadows, pool mirror, collision
       stone.js, light.js — stone/ornament/water/sky shaders; sun and sky shared with the offline bake
+      record-shop.js, technics-1200.js, record-*.js — the record shop on Bussorah Street (see "The record shop" below)
       jama-masjid.js, sultan-mosque.js — one site's data and furnishings (chandeliers, fans, birds)
       pigeons.js, pigeon-model.js — a flock for any courtyard: feeds, parts for the visitor, wheels in a ring, lands
       marker.js — the floating star over the flock: a mosque's version of the hall's pieces, saying "there is an exhibition here"
@@ -247,6 +248,26 @@ the mosque with the `SITE` environment variable (default `jama-masjid`), e.g. `S
 - Birds only ever move by their own velocity (`fly` in `pigeons.js`, 30 ticks a second, blended on the GPU). Never set a position at a change of mode;
   steer instead, or the bird visibly jumps. `flock.screens` are the upright things they fly round.
 - **To add a mosque:** a model script + site + surfaces file, an entry in `tools/mosques/sites.mjs`, `LIGHT`, `MOSQUES` (`door.js`), and a bay in `DOORS` (`hall.js`).
+
+### The record shop
+
+"Kedai Bulbul", an invented shop fourth from the mosque on Bussorah Street, walked into like any other part of the site. The room is baked
+with the mosque; the pickable records, disc, turntable and fan are live. `tools/mosques/record-shop.mjs` models it in shop metres, and
+`record-shop-plan.js` holds the measurements both sides share (`toWorld` / `toShop`). Finishes: `record-shop-surfaces.js` (material ids 25–32, and 5 for signs).
+
+| File in `app/mosques/` | Holds |
+|---|---|
+| `record-shop.js` | the game: one act (riffle → hand → deck), the queue of timed moves, the deck's physics |
+| `technics-1200.js` | the turntable, disc and sleeves, one shared self-lit material |
+| `records.js` | the fourteen records that play, and the real covers. Names are invented. Sleeves are textured card in one to three flat tones with **no artwork** (the user's choice); titles appear only on spines, the slip on the back and the disc's label |
+| `record-music.js`, `-worker.js`, `-groove.js`, `-sound.js` | scores and synthesis, rendered in a worker; the worklet that reads the groove at the disc's speed; volume by distance |
+
+- **Real covers** (supplied by the user) are squared up in `tools/mosques/covers`. They hang on the walls, and six can be handled in the cubby but never played,
+  since the music is not theirs. Any that carry scripture or sacred names stay up on the walls, out of piles, crates and the floor.
+- `node records.mjs [id]` draws the sleeves, spines and labels (needs network for fonts); `node music.mjs outDir [id]` renders the music to WAV and measures it.
+- `SITE=sultan-mosque node play.mjs outDir` plays the game end to end, sound level included (`MOBILE=1` for a phone). Run it after any change here.
+- The sound follows the disc, never the other way round: stop, pitch, scratching and the run-out all come from the disc's angular speed.
+- The game reads raw pointer and key events, not `input.use`: the core turns every touch into a synthetic `E`.
 
 ### Look and modelling rules
 

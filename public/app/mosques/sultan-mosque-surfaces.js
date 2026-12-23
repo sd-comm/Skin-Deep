@@ -1,6 +1,10 @@
 // ══ SULTAN MOSQUE: FINISHES ══ — painted plaster, glass mosaic, gilding, timber, carpet, and the street outside.
 // Spliced into the stone shader (stone.js FRAG). `M` is the material id, `K` the colour index within it; both are
 // written by tools/mosques/sultan-mosque.mjs and must match its M / PT / MOS / OR tables.
+import { shopSurf } from './record-shop-surfaces.js';
+// On a desktop the far streets get a lite material of their own, built after the full one. The record shop is never in it, and leaving
+// its finishes out keeps that program quick to compile. A phone has one lite material for everything.
+let full = false; const near = (lite) => { if (!lite) full = true; return !lite || !full; };
 const cell = (x, y, w, h) => [x / 4096, 1 - (y + h) / 4096, w / 4096, h / 4096].map(v => v.toFixed(7)).join(',');   // tools/mosques/sultan-layout.mjs
 export const surf = {
   lib: /* glsl */`
@@ -9,7 +13,7 @@ export const surf = {
   // small square tesserae in dark grout: x = grout, y = tile hash
   vec2 tess(vec2 p, float s, vec2 fw) { vec2 q = p / s, c = floor(q), f = abs(fract(q) - 0.5), w = fw / s; vec2 a = smoothstep(vec2(0.5 - 0.075) - w, vec2(0.5 - 0.075) + w, f) * min(vec2(1.0), 0.15 / max(w, vec2(0.001))); return vec2(max(a.x, a.y), mix(h1(c), 0.5, smoothstep(0.4, 1.2, max(w.x, w.y)))); }
   float inkAt(vec4 cell, vec2 p, vec2 dx, vec2 dy) { return orn(cell.xy + fract(p) * cell.zw, dx * cell.zw, dy * cell.zw); }
-`,
+  ${shopSurf.lib}`,
   paint: (lite) => /* glsl */`
     int K = int(vT * 255.0 / 16.0); vec3 mac = grad(uSand, g * 0.06, gx * 0.06, gy * 0.06) / 0.7, tx = grad(uMarb, g * 0.35, gx * 0.35, gy * 0.35) / 0.7;
     if (M == 0 || M == 1 || M == 15) {                         // ── limewashed render and its grey-brown mouldings ──
@@ -54,5 +58,6 @@ export const surf = {
     else if (M == 22) { alb = vec3(0.8, 0.76, 0.66); rough = 0.4; if (vP.z < 28.0) emit = vec3(1.0, 0.74, 0.42) * 1.5; else emit = vec3(0.12, 0.11, 0.09); }
     else if (M == 23) { float r = fract(vP.y / 0.31), k = clamp(1.0 - fwidth(vP.y) * 6.0, 0.0, 1.0); alb = (K == 1 ? vec3(0.36, 0.33, 0.285) : vec3(0.12, 0.092, 0.066)) * (0.70 + 0.35 * mac.r) * (1.0 - 0.28 * k * smoothstep(0.86, 0.98, r)); rough = 0.9; }
     else if (M == 24) { alb = PAL[min(K, 15)] * (0.9 + 0.1 * mac.r); if (K == 13) alb = vec3(0.22, 0.32, 0.33); if (abs(Ng.y) < 0.5) { bool tall = K == 10 || K == 11 || K == 13 || K == 15; vec2 z = tall ? vec2(3.2, 3.3) : vec2(1.7, 3.3), q = vec2(u.x, vP.y) / z, f = fract(q); float w = tall ? step(0.06, f.x) * step(0.34, f.y) * step(f.y, 0.86) : step(0.28, f.x) * step(f.x, 0.72) * step(0.28, f.y) * step(f.y, 0.80) * step(vP.y, 7.0); alb = mix(alb, vec3(0.045, 0.055, 0.065), w * 0.85); if (K == 11) alb = mix(alb, vec3(0.5), 0.4); } }
-`,
+    ${near(lite) ? shopSurf.paint(lite) : ''}`,
+  gloss: (lite) => near(lite) ? shopSurf.gloss(lite) : '',
 };
