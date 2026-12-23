@@ -52,6 +52,7 @@ public/                          — Cloudflare Pages web root (the deployed sit
       mosque.js    — builds any mosque from its baked model: shadows, pool mirror, collision
       stone.js, light.js — stone/ornament/water/sky shaders; sun and sky shared with the offline bake
       record-shop.js, technics-1200.js, record-*.js — the record shop on Bussorah Street (see "The record shop" below)
+      hawker-*.js             — the hawker stall across the street (see "The hawker stall" below)
       jama-masjid.js, sultan-mosque.js — one site's data and furnishings (chandeliers, fans, birds)
       pigeons.js, pigeon-model.js — a flock for any courtyard: feeds, parts for the visitor, wheels in a ring, lands
       marker.js — the floating star over the flock: a mosque's version of the hall's pieces, saying "there is an exhibition here"
@@ -259,7 +260,7 @@ with the mosque; the pickable records, disc, turntable and fan are live. `tools/
 |---|---|
 | `record-shop.js` | the game: one act (riffle → hand → deck), the queue of timed moves, the deck's physics |
 | `technics-1200.js` | the turntable, disc and sleeves, one shared self-lit material |
-| `shop-guide.js` | the green record floating in the street, which leads the visitor through the door to the shelf, with an arrow under it and chevrons on the ground |
+| `shop-guide.js` | both shops' guides, one table of differences each (`RECORDS`, `COOKING`): the green record, or red pan tossing a roti, floating in the street, which leads the visitor through the door to the thing to do, with an arrow under it and chevrons on the ground |
 | `records.js` | the fourteen records on the shelf, and the list of real covers. Names are invented. Sleeves are textured card in one to three flat tones with **no artwork** (the user's choice); titles appear only on spines, the slip on the back and the disc's label |
 | `record-music.js`, `-worker.js`, `-groove.js`, `-sound.js` | scores and synthesis, rendered in a worker; the worklet that reads the groove at the disc's speed; volume by distance |
 
@@ -268,6 +269,24 @@ with the mosque; the pickable records, disc, turntable and fan are live. `tools/
 - `node records.mjs [id]` draws the sleeves, spines and labels (needs network for fonts); `node music.mjs outDir [id]` renders the music to WAV and measures it.
 - `SITE=sultan-mosque node play.mjs outDir` plays the game end to end, and checks the sound level, or that there is none (`MOBILE=1` for a phone). Run it after any change here.
 - **The music is switched off** (`MUSIC` in `record-sound.js`, the user's choice for now): records play in every way except out loud.
+
+### The hawker stall
+
+"Dapur Merbok", an invented stall on the other side of the street, where visitors cook murtabak, roti canai and nasi lemak. Built the same way:
+`tools/mosques/hawker-stall.mjs` bakes the room (shared helpers in `shop-parts.mjs`), `hawker-stall-plan.js` holds the measurements,
+`hawker-stall-surfaces.js` the finishes (material ids 33–37).
+
+| File | Holds |
+|---|---|
+| `hawker-stall.js` | the three stations (griddle, board, plate), everything handled, the local shadow map |
+| `hawker-food.js` | food shader and makers. The dough is one grid (`sheet`) moved by uniforms: ball → sheet → folds → browned. `loose` 1 is a thin, round roti; .22 a square murtabak parcel |
+| `hawker-steps.js` | gestures (`taps, circles, sides, pour, heat, place`) and the steps made of them. Each `begin()` sets its whole scene, so any step can be left and resumed. Nothing can be failed |
+| `hawker-game.js` | menu → cook → plate → recipe, camera, input, controls |
+| `hawker-dishes.js` | names, origins and recipes |
+
+- Controls stay minimal (the user's choice): one line to do, one line why, one round button whose rim is the progress. No cards, chips or panels.
+- `node food.mjs outDir roti:3:0.8 menu:1 result:2` shoots any step at any progress; `node cook.mjs outDir` cooks all three dishes in the live app
+  (`KEYS=1` keyboard only, `MOBILE=1` touch). Run the second after any change here.
 - The sound follows the disc, never the other way round: stop, pitch, scratching and the run-out all come from the disc's angular speed.
 - The game reads raw pointer and key events, not `input.use`: the core turns every touch into a synthetic `E`.
 
