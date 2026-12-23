@@ -96,6 +96,7 @@ function floorShade({ scene, owned, hideInMirror }, n, y) {
 //   places [{ name, at: { x, y = 0, z }, photos, r, label, orbit, star, birds, light }]
 //     photos  one entry a frame, see jama-masjid-photos.js      r   how near the prompt appears       orbit  whatever differs from ORBIT
 //     star    { size, glow }         birds  makeFlock's options, or nothing          light  as makeShade takes it; left out, the open sky and sun
+//             light.steady: indoors the eye closes down on turning to the daylight, which would leave the frames as silhouettes. Their light rises to match, so they look this bright whichever way one faces
 export async function makeCarousels(kit, { site, surf, atlas, places: list }) {
   const { scene, owned, lite, hideInMirror } = kit, kept = new Map(), share = (k, make) => { if (!kept.has(k)) kept.set(k, make()); return kept.get(k); }, all = { ...kit, site, share };
   // The hall's runtime: input, the shared buttons and hints, photo loading. Absent in the dev viewer, which only looks.
@@ -108,7 +109,7 @@ export async function makeCarousels(kit, { site, surf, atlas, places: list }) {
   // ── Places ──
   const places = list.map((q) => {
     const at = { y: 0, ...q.at }, flock = q.birds ? makeFlock(all, { ...q.birds, at }) : null, shade = flock ? flock.shade : makeShade({ ...kit, S }, q.light || outdoors(LIGHT[site]), q.light ? 0 : lite ? 1024 : 2048);
-    return { name: q.name, at, flock, shade, photos: q.photos, orbit: { ...ORBIT, ...q.orbit }, label: q.label || 'open the exhibition', r: q.r || 3.8, floor: q.light ? floorShade(kit, q.photos.length + 1, at.y) : null, pics: null, marker: makeMarker({ ...all, S }, { at, ...q.star, shade, flock, material: (u) => frameMaterial(u, surf, lite) }) };
+    return { name: q.name, light: q.light, at, flock, shade, photos: q.photos, orbit: { ...ORBIT, ...q.orbit }, label: q.label || 'open the exhibition', r: q.r || 3.8, floor: q.light ? floorShade(kit, q.photos.length + 1, at.y) : null, pics: null, marker: makeMarker({ ...all, S }, { at, ...q.star, shade, flock, material: (u) => frameMaterial(u, surf, lite) }) };
   });
   const usual = (i) => i % 2 ? 3 / 4 : 4 / 3, shape = (aspect, photo) => {      // the largest that fits the box, without stretching
     let w = BOX[0], h = w / aspect; if (h > BOX[1]) { h = BOX[1]; w = h * aspect; } return share(`frame ${w.toFixed(3)} ${h.toFixed(3)} ${photo}`, () => { const g = frameGeometry(w, h, { photo, cell: atlas }); g.size = [w, h]; owned.push(g); return g; });
@@ -120,6 +121,7 @@ export async function makeCarousels(kit, { site, surf, atlas, places: list }) {
 
   // ── Frames ── the one set
   const group = new THREE.Group(), casts = new THREE.Group(), most = Math.max(...places.map(P => P.photos.length)), pictured = places.some(P => P.photos.some(e => e?.image)); scene.add(group); hideInMirror.push(group);
+  const steady = (P, q) => { const k = q.steady / max(0.1, S.uExposure.value), u = P.shade.uniforms; for (const [n, c] of [['uEup', q.up], ['uEside', q.side], ['uEdown', q.down]]) u[n].value.set(c[0] * k, c[1] * k, c[2] * k); };
   const env = places[0].shade.uniforms, frames = Array.from({ length: most }, (_, i) => {
     const u = { ...S, uShow: { value: 0 }, uNear: { value: 0 }, uLamp: { value: 0 }, uHas: { value: 0 }, tPhoto: { value: blank } }; for (const k in env) u[k] = { value: env[k].value }; const mat = frameMaterial(u, surf, lite), f = { i, entry: null, u, node: new THREE.Group(), cast: null, slab: null, w: 0, h: 0, near: 0, k: 0, screen: { on: false, x: 0, y: 0, z: 0, ax: 1, az: 0, hw: 1, hh: 1 } };
     f.hit = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ visible: false })); f.hit.userData.i = i; f.slab = new THREE.Mesh(shape(usual(i), false), mat); f.slab.frustumCulled = false; f.cast = new THREE.Mesh(f.slab.geometry, places[0].shade.solid); f.cast.matrixAutoUpdate = false; f.cast.visible = false; casts.add(f.cast); f.node.add(f.hit, f.slab); f.node.visible = false; group.add(f.node); owned.push(mat, f.hit.geometry, f.hit.material);
@@ -209,6 +211,7 @@ export async function makeCarousels(kit, { site, surf, atlas, places: list }) {
       if (warm > 0) { warm--; for (const f of frames) { f.node.visible = f.cast.visible = true; f.u.uShow.value = 0; f.node.position.set(places[0].at.x, -3, places[0].at.z); f.node.updateMatrixWorld(); } if (!warm) for (const f of frames) f.node.visible = f.cast.visible = false; else places[0].shade.scene.add(casts); }        // first frames, behind the veil: compile and upload everything
       else { comeCloser(dt, camera); if (act) place(dt, camera); }
       for (const P of places) {
+        if (P.light?.steady) steady(P, P.light);
         P.marker.update(dt, now === P, camera); P.floor?.put(P.photos.length, P.at.x, P.at.z, 0, 0.42 * P.marker.here, 0.85, 0.85); P.flock?.update(dt, camera);
         if (core && P.photos.some(e => e?.image)) { const d = hypot(camera.position.x - P.at.x, camera.position.z - P.at.z); if (!P.pics && d < LOAD) fetchPics(P); else if (P.pics && d > DROP && now !== P) drop(P); }
       }

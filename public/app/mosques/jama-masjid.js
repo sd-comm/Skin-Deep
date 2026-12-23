@@ -16,7 +16,7 @@ export const site = {
   spawn: { x: 0, z: 70, yaw: Math.PI, pitch: 0.16 },
   exit: (x, z) => z > 80.5 && Math.abs(x) < 5,                                              // back out through the east gate
   // Eyes adapt: brighter under the vaults, and brighter still when looking away from the arcade
-  exposure(p, d) { const deep = smooth(1.5, -5, p.z) * (Math.abs(p.x) < 36 ? 1 : 0), clo = Math.max(smooth(49, 51.5, Math.abs(p.x)), smooth(77, 80, p.z)) * 0.45, look = 0.5 - 0.5 * d.z; return 0.56 + deep * (0.9 + 2.1 * look) + clo; },
+  exposure(p, d) { const deep = smooth(1.5, -5, p.z) * (Math.abs(p.x) < 36 ? 1 : 0), clo = Math.max(smooth(49, 51.5, Math.abs(p.x)), smooth(77, 80, p.z)) * 0.45, look = 0.5 - 0.5 * d.z; return 0.56 + deep * (1.6 + 1.7 * look) + clo; },
 
   async furnish(kit) {
     const { THREE, scene, owned, lite } = kit;
@@ -53,7 +53,7 @@ export const site = {
       // the wide bay up those steps, under the north dome: off the axis of the great mihrab, 5.5 m clear all round to the piers.
       // light: what the bake left on the walls, floor and vault of this bay
       { name: 'prayer hall', photos: PRAYER_HALL, at: { x: 20.4, y: 1.15, z: -16.5 }, r: 2.4, star: { size: 1.0, glow: 1.7 }, orbit: { r: 4.2, y: 1.75, size: 0.7, from: 0.45, roam: 0.5, leave: 2.7, close: 0.5 },
-        light: { up: [0.088, 0.070, 0.066], side: [0.074, 0.054, 0.048], down: [0.050, 0.034, 0.029], lean: [0.26, 0.34], key: [0.45, 0.25, 0.85], open: 0.5 } },
+        light: { up: [0.088, 0.070, 0.066], side: [0.074, 0.054, 0.048], down: [0.050, 0.034, 0.029], lean: [0.26, 0.34], key: [0.45, 0.25, 0.85], open: 0.5, steady: 6.5 } },
     ] });
     return { spots: rings.spots, update(dt, t, cam) { group.visible = cam.position.z < 45; rings.update(dt, cam); } };
   },
