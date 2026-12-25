@@ -28,7 +28,7 @@ export const U = {
 };
 
 // An alternative look registers itself here (world/raw.js); core.start() lets it re-dress the finished hall.
-export const skin = { dress: null };
+export const skin = { roam: false, dress: null };
 
 // ── GLSL ──
 const VERT_WORLD = /* glsl */`

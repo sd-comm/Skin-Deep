@@ -7,10 +7,6 @@
 // or in core.js needs to change.
 import { start } from './core.js';
 
-// Two alternative looks for the hall — inert unless the page is loaded with ?look=raw or ?look=hours.
-import './world/raw.js';
-import './world/hours.js';
-
 import './exhibits/alim-photographer.js';
 import './exhibits/masjid-uncles.js';
 import './exhibits/babajis-britain.js';
@@ -26,4 +22,7 @@ import './mosques/door.js';
 // Scripted walkthrough — inert unless the page is loaded with ?tour=1 (see tour.js).
 import './tour.js';
 
-start();
+// Two other looks for the hall, ?look=raw and ?look=hours: nothing of them loads without the flag. A look that fails to load leaves the usual hall.
+const look = new URLSearchParams(location.search).get('look');
+if (look === 'raw' || look === 'hours') import(`./world/${look}.js`).catch(console.error).then(start);
+else start();

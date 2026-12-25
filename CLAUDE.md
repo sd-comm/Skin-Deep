@@ -342,9 +342,14 @@ Both re-dress the hall once through `skin.dress` (`shading.js`, called by `core.
 | Flag | File in `app/world/` | Look |
 |---|---|---|
 | `?look=raw` | `raw.js` | sun-faded print: warm paper, five worn poster inks out of register, the after-hours walls in each wall's own ink |
-| `?look=hours` | `hours.js` | a warehouse mosque after everyone has left: patterned carpet with taped rows, strip lights, street light through the lattices, stained bare walls, shoe racks, stacked chairs, a red clock showing the visitor's time |
+| `?look=hours` | `hours.js` | a warehouse mosque after everyone has left, in the rain (**the user's favourite**): worn carpet, strip lights, street light through the lattices, stained bare walls, mihrab and minbar, a lit wash room, roof steel, things left behind, sound |
 
-- `look-kit.js` holds what they share: print dots, noise and `wornWall` (stained plaster, chipped gloss band; both looks).
+- **After hours** is three files: `hours.js` (materials, light, the passing car), `hours-room.js` (the building and everything in it: one merged mesh placed in wall
+  coordinates, plus the fan, the drip and its bucket) and `hours-sound.js` (rain, tube hum, drips, a cooling urn, all synthesised: no voices, no recitation).
+  `main.js` loads a look only when its flag is there. `skin.roam` lets the visitor walk up to all eight walls instead of stopping 6 short.
+- Its carpet has **no tape and no pale outlines** (the user's choice: they read as graphics). Book spines stay blank, books stay off the floor, shoes stay on the vinyl.
+- Sound starts with the first key or tap, has its own button under the corner one, drops under an open exhibit and stops in the mosques.
+- `look-kit.js` holds what they share: print dots, noise and `wornWall` (aged plaster, chipped gloss band; both looks; strong brown stains read as dirty, so keep them barely there).
 - Rejected on the way: pure black and white with dots everywhere (hard to look at), and black with one neon green (looked like The Matrix), and posters or notices on the walls (too much, then not wanted at all: **leave the walls bare**).
   **Legible first, gritty second**, and put the grit in the content rather than in effects over the picture.
 - `tools/look/art.mjs` draws the letters. They are single practice letters, never words, and leave out those that open surahs or spell the name

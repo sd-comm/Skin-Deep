@@ -62,17 +62,23 @@ export const WALLS = /* glsl */`
     if (max(a.x, a.y) / ${WALL_AXIS.toFixed(2)} > (a.x + a.y) * 0.70711 / ${WALL_DIAG.toFixed(2)}) return a.y > a.x ? (p.z > 0.0 ? 4.0 : 0.0) : (p.x > 0.0 ? 6.0 : 2.0);
     return p.z > 0.0 ? (p.x > 0.0 ? 5.0 : 3.0) : (p.x > 0.0 ? 7.0 : 1.0);
   }
-  // Neglected wall: old plaster stained by a leaking roof, gloss paint to shoulder height with chair-backs and heels worn into it, one trim line
+  // Old wall, aged and not dirty: uneven plaster, hairline cracks, patches painted over in a slightly different batch, the faintest water marks; gloss paint to shoulder height with chair-backs and heels worn into it, one trim line
   const float GLOSS = 1.62;
   vec3 wornWall(vec2 q, vec3 plaster, vec3 gloss, vec3 under, vec3 trim, vec3 stain) {
-    float grime = vnoise(q * 0.7) * 0.6 + vnoise(q * 5.0) * 0.4; vec3 c = plaster * (0.80 + 0.28 * grime);
+    float grime = vnoise(q * 0.7) * 0.6 + vnoise(q * 5.0) * 0.4; vec3 c = plaster * (0.86 + 0.16 * grime);
     if (q.y < GLOSS) {
       float chip = smoothstep(0.60, 0.64, vnoise(q * vec2(2.4, 3.6)) * 0.62 + vnoise(q * 14.0) * 0.38);
       c = mix(gloss * (0.85 + 0.3 * grime), under, chip * 0.8);
       c *= 1.0 - 0.45 * smoothstep(0.72, 0.86, vnoise(q * vec2(1.3, 24.0))) * smoothstep(0.42, 0.10, abs(q.y - 0.75));
     } else if (q.y < GLOSS + 0.05) c = trim;
+    else {
+      vec2 b = q / vec2(2.7, 1.9) + (vnoise(q * 1.6) - 0.5) * 0.10, e = abs(fract(b) - 0.5); float some = hash(floor(b) + 5.0);     // repainted squares, soft at the edge
+      c *= 1.0 + (some > 0.66 ? 0.085 : some < 0.14 ? -0.06 : 0.0) * smoothstep(0.47, 0.40, max(e.x, e.y));
+      vec2 k = q * vec2(0.95, 0.60) + (vec2(vnoise(q * 3.1), vnoise(q * 3.1 + 9.0)) * 0.24 + vec2(vnoise(q * 11.0), vnoise(q * 11.0 + 4.0)) * 0.07); float ridge = abs(vnoise(k) - 0.5), px = max(fwidth(q.x), fwidth(q.y));
+      c *= 1.0 - 0.17 * smoothstep(1.3, 0.3, ridge / max(fwidth(ridge), 1e-4)) * smoothstep(0.60, 0.80, vnoise(q * 0.42 + 21.0)) * smoothstep(0.035, 0.012, px);   // cracks, only where one could be seen
+    }
     float drip = vnoise(vec2(q.x * 6.5, q.y * 0.16)) * 0.7 + vnoise(vec2(q.x * 19.0, q.y * 0.4)) * 0.3;
-    return c * mix(vec3(1.0), stain, smoothstep(0.58, 0.80, drip) * smoothstep(2.4, 7.0, q.y));
+    return c * mix(vec3(1.0), stain, smoothstep(0.60, 0.86, drip) * smoothstep(3.0, 8.5, q.y) * 0.55);
   }
   bool doorLabel(vec3 p) { return p.z > ${(DOORS[0].z - 0.4).toFixed(2)} && abs(abs(p.x) - ${Math.abs(DOORS[0].x).toFixed(3)}) < 1.75 && abs(p.y - ${(DOORS[0].height + 1.12).toFixed(3)}) < 0.34; }
 `;

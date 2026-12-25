@@ -546,6 +546,8 @@
   .g-corner:hover, .g-corner:focus-visible, .g-round:hover, .g-round:focus-visible { color: var(--g-call); outline: none; }
   .g-round { width: 48px; height: 48px; padding: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation; }
   .g-round .g-icon { width: 20px; height: 20px; }
+  #hours-sound { position: fixed; z-index: 28; left: max(12px, env(safe-area-inset-left)); top: calc(max(12px, env(safe-area-inset-top)) + 54px); }   /* ?look=hours: the room's sound, on or off */
+  .exhibit-open #hours-sound, .in-world #hours-sound { display: none; }
   .g-round.shut { position: absolute; top: -20px; right: -12px; z-index: 4; }
   #toast { position: fixed; top: 38%; left: 50%; transform: translate(-50%, -50%); z-index: 20; width: max-content; text-align: center; white-space: pre-line; pointer-events: none; opacity: 0; transition: opacity 0.45s ease; }
   #toast.visible { opacity: 1; }

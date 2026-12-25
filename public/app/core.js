@@ -1519,8 +1519,9 @@ const _projTmp = new THREE.Vector3();
 function _syncCamera() {
   let camX = player.position.x - Math.sin(yaw) * 4.6;
   let camZ = Math.min(player.position.z - Math.cos(yaw) * 4.6, WALL_AXIS - 0.3);
-  const over = Math.abs(camX) + camZ - (WALL_DIAG - 0.3) * Math.SQRT2;          // keep it inside the corner walls too
-  if (over > 0) { camX -= Math.sign(camX) * over / 2; camZ -= over / 2; }
+  if (skin.roam) { const lim = WALL_AXIS - 0.3; camX = Math.max(-lim, Math.min(lim, camX)); camZ = Math.max(-lim, camZ); }
+  const over = Math.abs(camX) + (skin.roam ? Math.abs(camZ) : camZ) - (WALL_DIAG - 0.3) * Math.SQRT2;          // keep it inside the corner walls too
+  if (over > 0) { camX -= Math.sign(camX) * over / 2; camZ -= Math.sign(camZ) * over / 2; }
   camera.position.lerp(_camTarget.set(camX, player.position.y + 3.05, camZ), 0.1);
   camera.lookAt(player.position.x, player.position.y + 1.9, player.position.z);
   camera.updateMatrixWorld();
@@ -2446,8 +2447,10 @@ function animate() {
     for (let i = 0; i < _doors.length; i++) { const ex = player.position.x - _doors[i].x, ez = player.position.z - _doors[i].z, e2 = ex * ex + ez * ez; if (e2 < d2) { d2 = e2; d = _doors[i]; } }
     if (d) { d.approach(); if (d2 < 49) _nearDoor = d; }
   }
-  player.position.x = Math.max(-BOUND, Math.min(BOUND, player.position.x));
-  player.position.z = Math.max(-BOUND, Math.min(roomRevealed && !_tour ? DOOR_BOUND : BOUND, player.position.z));
+  const _far = roomRevealed && !_tour ? DOOR_BOUND : BOUND, _side = skin.roam ? _far : BOUND;     // a look whose walls are worth walking up to sets skin.roam
+  player.position.x = Math.max(-_side, Math.min(_side, player.position.x));
+  player.position.z = Math.max(-_side, Math.min(_far, player.position.z));
+  if (skin.roam) { const over = Math.abs(player.position.x) + Math.abs(player.position.z) - (BOUND + DOOR_BOUND); if (over > 0) { player.position.x -= Math.sign(player.position.x) * over / 2; player.position.z -= Math.sign(player.position.z) * over / 2; } }
   if (_nearDoor && iCD <= 0 && player.position.z > _nearDoor.z - 2.4 && Math.abs(player.position.x - _nearDoor.x) <= _nearDoor.half) _nearDoor.enter();
   player.position.y = 0;
 
