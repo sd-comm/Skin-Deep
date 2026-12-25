@@ -2,7 +2,7 @@
 // All of it is made here from noise and sine waves: there are no recordings, no voices and no recitation.
 // It starts with the visitor's first key or tap (browsers allow nothing earlier), drops away while an exhibit is open and stops inside the mosques.
 import { core } from '../core.js';
-import { SPOT } from './hours-room.js';
+import { SPOT, FAILING } from './hours-plan.js';
 
 const ICON = ['<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/>', '<path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/>', '<path d="M16 9.5l5 5M21 9.5l-5 5"/>'];
 const KEEP = 'hours-sound';
@@ -60,7 +60,7 @@ export function makeSound() {
     if (t > nextTick) { nextTick = t + 1.2 + Math.random() ** 2 * 6; tick(); }
     if ((update.n = (update.n | 0) + 1) % 8) return;                                                 // the beds only need nudging a few times a second
     let near = 1e3, np = 0; for (const [x, z] of tubes) { const h = from(x, z); if (h.d < near) { near = h.d; np = h.pan; } }
-    const gust = 1 + 0.30 * Math.sin(t * 0.21) + 0.16 * Math.sin(t * 0.53 + 2), f = from(...SPOT.fan), b = from(...tubes[SPOT.tube]);
+    const gust = 1 + 0.30 * Math.sin(t * 0.21) + 0.16 * Math.sin(t * 0.53 + 2), f = from(...SPOT.fan), b = from(...tubes[FAILING]);
     set('rain', 0.085 * gust); set('hiss', 0.010 * gust); set('patter', 0.085 * gust); set('air', 0.10);
     set('hum', 0.016 / (1 + near * near * 0.10), np * 0.6); set('buzz', (0.004 + (0.9 - flick) * 0.05) / (1 + b.d * b.d * 0.10), b.pan); set('fan', 0.16 / (1 + f.d * f.d * 0.07), f.pan); set('car', car.x * 0.11, from(Math.sin(car.y) * 26, Math.cos(car.y) * 26).pan);
   }

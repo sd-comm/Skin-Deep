@@ -344,9 +344,20 @@ Both re-dress the hall once through `skin.dress` (`shading.js`, called by `core.
 | `?look=raw` | `raw.js` | sun-faded print: warm paper, five worn poster inks out of register, the after-hours walls in each wall's own ink |
 | `?look=hours` | `hours.js` | a warehouse mosque after everyone has left, in the rain (**the user's favourite**): worn carpet, strip lights, street light through the lattices, stained bare walls, mihrab and minbar, a lit wash room, roof steel, things left behind, sound |
 
-- **After hours** is three files: `hours.js` (materials, light, the passing car), `hours-room.js` (the building and everything in it: one merged mesh placed in wall
-  coordinates, plus the fan, the drip and its bucket) and `hours-sound.js` (rain, tube hum, drips, a cooling urn, all synthesised: no voices, no recitation).
-  `main.js` loads a look only when its flag is there. `skin.roam` lets the visitor walk up to all eight walls instead of stopping 6 short.
+- **After hours is baked like a mosque.** `SITE=after-hours node bake.mjs` (in `tools/mosques`, about a minute, `--quick` 16 s) builds the whole room from `after-hours.mjs`
+  and path-traces its lamps into `public/mosques/after-hours/model.bin` (2.5 MB). It replaces the hall's own mesh and floor, with the same openings. Re-bake after changing the model,
+  `hours-plan.js` or its entry in `light.js`; `hours-surfaces.js` is shader-only.
+
+| File in `app/world/` | Holds |
+|---|---|
+| `hours-plan.js` | measurements, material ids and colours, shared by the model and the shaders |
+| `hours-surfaces.js` | every finish and the light: the baked total, less what the failing tube isn't giving, plus the orb, a passing car and the tubes' reflections. The star lattice is a distance field worked out per pixel (carved, glazed, pierced) |
+| `hours-room.js` | loads the model, splits off the glass, hangs the seven window screens, runs the fan and the drip |
+| `hours.js`, `hours-sound.js` | swaps the hall for the room and keeps its clock; rain, tube hum, drips, a cooling urn, all synthesised: no voices, no recitation |
+
+- `main.js` loads a look only when its flag is there, and waits for the model behind the splash; if it can't be fetched the usual hall opens. `skin.roam` lets the visitor walk up to all eight walls.
+- In `after-hours.mjs`, parts are placed in wall coordinates. Cut long thin faces with `b.quad` (it grids them) and give neighbours the same rows, or the light bands. Nothing near a wall may
+  be taller than 2.9 and stand out from it (the camera is at 3.05). `shopParts().tube` makes pipes inside out, and the two shops are baked that way; this file turns them round.
 - Its carpet has **no tape and no pale outlines** (the user's choice: they read as graphics). Book spines stay blank, books stay off the floor, shoes stay on the vinyl.
 - Sound starts with the first key or tap, has its own button under the corner one, drops under an open exhibit and stops in the mosques.
 - `look-kit.js` holds what they share: print dots, noise and `wornWall` (aged plaster, chipped gloss band; both looks; strong brown stains read as dirty, so keep them barely there).
