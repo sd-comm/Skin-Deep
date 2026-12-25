@@ -341,14 +341,14 @@ Both re-dress the hall once through `skin.dress` (`shading.js`, called by `core.
 
 | Flag | File in `app/world/` | Look |
 |---|---|---|
-| `?look=raw` | `raw.js` | sun-faded print: warm paper, five worn poster inks out of register, ripped posters, tape, notices, chipped paint |
-| `?look=hours` | `hours.js` | a warehouse mosque after everyone has left: patterned carpet with taped rows, strip lights, street light through the lattices, shoe racks, stacked chairs, a red clock showing the visitor's time |
+| `?look=raw` | `raw.js` | sun-faded print: warm paper, five worn poster inks out of register, the after-hours walls in each wall's own ink |
+| `?look=hours` | `hours.js` | a warehouse mosque after everyone has left: patterned carpet with taped rows, strip lights, street light through the lattices, stained bare walls, shoe racks, stacked chairs, a red clock showing the visitor's time |
 
-- `look-kit.js` holds what they share: print dots, noise, and `paste` (one layer of torn, taped sheets).
-- Rejected on the way: pure black and white with dots everywhere (hard to look at), and black with one neon green (looked like The Matrix).
+- `look-kit.js` holds what they share: print dots, noise and `wornWall` (stained plaster, chipped gloss band; both looks).
+- Rejected on the way: pure black and white with dots everywhere (hard to look at), and black with one neon green (looked like The Matrix), and posters or notices on the walls (too much, then not wanted at all: **leave the walls bare**).
   **Legible first, gritty second**, and put the grit in the content rather than in effects over the picture.
-- `tools/look/art.mjs` draws the letters and notices. The letters are single practice letters, never words, and leave out those that open surahs or spell the name
-  of God. No writing on the floor. Notices are everyday ones only: no scripture, sacred names or prayer times.
+- `tools/look/art.mjs` draws the letters. They are single practice letters, never words, and leave out those that open surahs or spell the name
+  of God. No writing on the floor.
 - `LOOK=raw|hours node tools/look/raw.mjs outDir` photographs a look (`LOOK=` the usual one, `MOBILE=1`, `PERF=1` to only time it); `Q='&look=hours' node tools/guides.mjs …` checks the guides on it.
 
 ### Key constants

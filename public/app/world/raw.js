@@ -1,10 +1,10 @@
 // ══ THE RAW LOOK ══ (?look=raw)
-// The hall as a sun-faded print: warm paper, five worn poster inks printed slightly out of register, sheets pasted over painted walls.
+// The hall as a sun-faded print: warm paper, five worn poster inks printed slightly out of register, on stained and chipped walls.
 // Inert without the flag. It only swaps materials on the finished hall (`skin.dress`, called once by core.start); the geometry, the mosques,
 // the photographs and every control are untouched.
 //
-//   legible   the room has to read before it feels rough: soft light, dots that only roughen a tone (`toner`). The roughness is in the content: ripped
-//             posters over posters, tape, notices, chipped paint, damp.
+//   legible   the room has to read before it feels rough: soft light, dots that only roughen a tone (`toner`). The roughness is in the content: worn
+//             walls (shared with world/hours.js), nothing pasted on them: posters were tried and taken off.
 //   colour    each piece, and the wall behind it, has its own ink. An earlier version, black with one neon green, looked like The Matrix.
 //
 // Letters are single practice letters (tools/look/mashq.html), never words, and stay on the walls: nothing is written on the floor,
@@ -31,43 +31,31 @@ const hallMat = () => new THREE.ShaderMaterial({
       vec2 q = level ? vP.xz : vec2(dot(vP.xz, vec2(W.z, -W.x)), vP.y);
 
       vec3 L = vLamp - vP; float d2 = dot(L, L); L *= inversesqrt(d2 + 1e-4);
-      float lit = min(vG * (max(dot(N, L), 0.0) * 0.88 + 0.12) / (0.55 + d2 * 0.085) * 0.95, 0.60) + 0.40 + 0.07 * N.y + 0.06 * dot(N, vec3(0.6, 0.0, 0.8));
+      float lit = min(vG * (max(dot(N, L), 0.0) * 0.88 + 0.12) / (0.55 + d2 * 0.085) * 0.85, 0.52) + 0.48 + 0.07 * N.y + 0.06 * dot(N, vec3(0.6, 0.0, 0.8));
       lit *= mix(0.80, 1.0, smoothstep(0.0, 1.6, vP.y)); if (vP.y < 0.2) lit += 0.25 * max(N.y, 0.0);
       lit *= rv;
       lit += orbLight(vP) * (max(dot(N, normalize(uOrbPos - vP)), 0.0) * 0.8 + 0.2) * 0.35;
       lit += uBeamI[0] * max(N.y, 0.10) * smoothstep(3.0, 0.6, length(vP.xz)) * step(vP.y, 1.0) * 1.1 * (1.0 - rv);
 
-      vec3 own = inkOf(k * 1.2732395 + 8.0), c = PAPER * (0.90 + 0.08 * vnoise(q * 1.3));             // this wall's ink, and plain distempered wall
+      float n8 = wallOf(vP); vec3 own = inkOf(n8), c = PAPER * (0.90 + 0.08 * vnoise(q * 1.3));             // this wall's ink, and plain distempered wall
       if (vKind > 2.5 && vKind < 3.5) { c = vec3(1.0, 0.97, 0.90); lit = max(lit, rv); }              // lamps
       else if (vKind > 1.5) {                                                                         // star lattice and carved friezes, printed twice, not quite in register
         vec2 u = vUv2 * (vKind < 2.5 ? 0.5 : 1.0); float eat = vnoise(q * 9.0) * 0.22;
         float s = smoothstep(0.35, 0.60, texture2D(uPattern, u).a - eat);
         if (vKind < 2.5) { float s2 = smoothstep(0.35, 0.60, texture2D(uPattern, u + vec2(0.022, 0.016)).a);
-          c = PAPER * mix(vec3(1.0), inkOf(k * 1.2732395 + 10.0), s2 * 0.45) * mix(vec3(1.0), own, s); lit = rv * (0.80 + 0.25 * exp(-vP.y * 0.26)); }
+          c = PAPER * mix(vec3(1.0), inkOf(n8 + 2.0), s2 * 0.45) * mix(vec3(1.0), own, s); lit = rv * (0.80 + 0.25 * exp(-vP.y * 0.26)); }
         else c = mix(PAPER * 0.95, own, 0.62 * (1.0 - s));
       } else if (vKind > 0.5) c = INK * 1.6;                                                          // metal
       else if (flat_) {
-        // straight on the wall: one star, metres across, in the wall's ink, and letters running down from the ceiling in black
-        float scuff = vnoise(q * 1.1) * 0.6 + vnoise(q * 7.0) * 0.4;
-        float star = smoothstep(0.42, 0.50, texture2D(uPattern, q / 8.5 + 0.13 * k).a - 0.10 * scuff);
-        c = mix(c, own, star * 0.40 * smoothstep(0.75, 0.45, scuff));
-        float low = 6.6 + 1.6 * vnoise(vec2(q.x * 0.5, k)), run = 1.0 - texture2D(uMashq, q * vec2(0.105, 0.085)).r;
-        if (vP.y > 9.2) c = mix(c, INK * 1.6, run * 0.86 * smoothstep(0.80, 0.55, scuff));
-        else c = mix(c, INK * 1.6, run * 0.62 * smoothstep(low, low + 0.7, vP.y));
-        float edge = 1.55 + (vnoise(q * vec2(5.0, 1.0)) - 0.5) * 0.05;                                // the painted lower wall, chipped back to plaster
-        float chip = smoothstep(0.58, 0.62, vnoise(q * vec2(2.2, 4.0)) * 0.62 + vnoise(q * 13.0) * 0.38);
-        if (vP.y < edge) c = mix(mix(own, INK, 0.10 + 0.22 * smoothstep(0.7, 0.0, vP.y)), vec3(0.62, 0.55, 0.47), chip);
-        if (vP.y > 0.36 && vP.y < 7.9 && onWall(vP, W, k * 1.2732395)) {
-          paste(q + vec2(k * 7.0, 0.9), vec2(3.7, 4.3), 4.0 + k, 0.46, 0.75, 0.0, c);
-          paste(q + vec2(k * 3.0, 0.35), vec2(2.0, 2.5), 1.0 + k, 0.42 * smoothstep(7.0, 4.2, vP.y), 0.55, 0.0, c);
-          paste(q + vec2(k * 5.0, 0.15), vec2(1.25, 1.45), 9.0 + k, 0.34 * smoothstep(4.4, 3.0, vP.y), 0.18, 1.0, c);
-        }
+        // the same neglected wall as after hours, in this wall's ink; over it one star, metres across, as a faint wash
+        c = wornWall(q, PAPER * 0.98, mix(own, INK, 0.12), vec3(0.72, 0.63, 0.52), mix(own, INK, 0.60), vec3(0.76, 0.62, 0.47));
+        if (vP.y > GLOSS + 0.05) c = mix(c, c * mix(vec3(1.0), own, 0.5), smoothstep(0.42, 0.50, texture2D(uPattern, q / 8.5 + 0.13 * k).a) * 0.30);
+        if (vP.y > 10.3) c = mix(c, c * mix(vec3(1.0), own, 0.6), 1.0 - texture2D(uMashq, q * 0.085).r);    // high wall: huge practice letters, a wash of the same ink
       }
       if (doorLabel(vP)) c = INK;                                                                     // a dark label behind each mosque's name
 
-      float drag = vnoise(vec2(q.x * 7.0, q.y * 0.22));                                               // damp and drips
-      float tone = clamp(lit * mix(1.0, fog, 0.35), 0.0, 1.0) * (1.0 - smoothstep(0.62, 0.90, drag) * 0.26) * (1.0 - 0.16 * smoothstep(0.55, 0.75, vnoise(q * 0.45)));
-      float p = clamp(toner(q, tone, 0.3) - specks(q, 46.0, 0.008, 0.0) * 0.4 * lit, 0.0, 1.0);
+      float tone = clamp(lit * mix(1.0, fog, 0.35), 0.0, 1.0) * (1.0 - 0.07 * smoothstep(0.55, 0.75, vnoise(q * 0.45)));
+      float p = clamp(toner(q, tone, 0.3) - specks(q, 46.0, 0.004, 0.0) * 0.3 * lit, 0.0, 1.0);
       vec3 col = shade(c, p, rv);
       gl_FragColor = vec4(col, 1.0);
     }`,
@@ -85,16 +73,15 @@ const floorMat = () => new THREE.ShaderMaterial({
       float pool = 0.0, near = 1e3;
       for (int i = 0; i < 9; i++) { float d = length(q - uBeamP[i]); near = min(near, d); pool = max(pool, uBeamI[i] * smoothstep(3.3, 1.5, d)); }
       float wear = vnoise(q * 0.9) * 0.6 + vnoise(q * 4.1) * 0.4;
-      float big = smoothstep(0.42, 0.52, texture2D(uPattern, q / 13.6 + 0.5).a) * (1.0 - 0.75 * smoothstep(0.48, 0.60, wear));
+      float big = smoothstep(0.42, 0.52, texture2D(uPattern, q / 13.6 + 0.5).a) * (0.90 - 0.45 * smoothstep(0.50, 0.70, wear));
       float slip = smoothstep(0.42, 0.52, texture2D(uPattern, q / 13.6 + 0.507).a) * 0.55;             // the second ink, a hand's width out of register
       float fine = texture2D(uPattern, q / 1.7 + 0.5).b * smoothstep(1.2, 0.3, (fwidth(q.x) + fwidth(q.y)) * 18.0);
       float ring = smoothstep(0.022 + fwidth(near), 0.022, abs(near - 2.2));
       vec3 c = PAPER * (0.90 + 0.10 * wear) * mix(vec3(1.0), uInks[2], slip * 0.7) * mix(vec3(1.0), uInks[1], big * 0.62);
       c = mix(c, uInks[0], max(fine * 0.55, ring * 0.9));
-      float bare = smoothstep(0.71, 0.73, vnoise(q * 0.55 + 4.0) * 0.7 + vnoise(q * 5.0) * 0.3);       // worn through to concrete
+      float bare = 0.6 * smoothstep(0.77, 0.80, vnoise(q * 0.55 + 4.0) * 0.7 + vnoise(q * 5.0) * 0.3);       // worn through to concrete
       c = mix(c, vec3(0.70, 0.60, 0.50) * (0.90 + 0.2 * vnoise(q * 9.0)), bare * (1.0 - ring));
-      float tide = vnoise(q * 0.42 + 9.0) * 0.8 + vnoise(q * 2.6) * 0.2; c *= 1.0 - 0.07 * smoothstep(0.020, 0.0, abs(tide - 0.58)) - 0.06 * step(0.58, tide);   // old damp, with its edge
-      vec2 sc = mat2(0.94, 0.34, -0.34, 0.94) * q; c *= 1.0 - 0.26 * smoothstep(0.84, 0.92, vnoise(sc * vec2(0.7, 16.0))) * step(0.55, vnoise(sc * 0.6 + 2.0));   // things dragged across it
+      vec2 sc = mat2(0.94, 0.34, -0.34, 0.94) * q; c *= 1.0 - 0.12 * smoothstep(0.84, 0.92, vnoise(sc * vec2(0.7, 16.0))) * step(0.55, vnoise(sc * 0.6 + 2.0));   // things dragged across it
       float lit = max(0.78 * rv * mix(1.0, fog, 0.4), 0.0) + orbLight(vP) * mix(0.62, 0.22, rv) + pool * mix(0.42, 0.16, rv);
       float p = clamp(toner(q, min(lit, 1.0), 0.3) - specks(q, 40.0, 0.003, 0.0) * 0.25 * lit, 0.0, 1.0);
       vec3 col = shade(c, p, rv);

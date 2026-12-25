@@ -1,6 +1,6 @@
 // ══ AFTER HOURS ══ (?look=hours)
 // The hall as a mosque in a converted warehouse, late, after everyone has gone: patterned carpet with taped rows, strip lights, gloss-painted
-// walls, a noticeboard, shoes left on the rack, and the street lamps coming orange through the lattices. Inert without the flag.
+// walls with nothing on them, shoes left on the rack, and the street lamps coming orange through the lattices. Inert without the flag.
 // It swaps the materials of the hall and floor and adds one merged mesh of things (`props`). The glass pieces and the orb stay as they are:
 // they are the only precious things in the room.
 import { U, skin } from './shading.js';
@@ -54,19 +54,8 @@ const hallMat = () => new THREE.ShaderMaterial({
       else if (vP.y > 12.4) c = vec3(0.17, 0.16, 0.17);                                                // painted-out warehouse ceiling
       else if (vP.y < 0.2) c = vec3(0.30, 0.27, 0.25) * (0.85 + 0.2 * grime);                          // plinths: scuffed ply
       else if (flat_) {
-        float gloss = 1.62, chip = smoothstep(0.60, 0.64, vnoise(q * vec2(2.4, 3.6)) * 0.62 + vnoise(q * 14.0) * 0.38);
-        if (vP.y < gloss) {                                                                           // blue gloss to shoulder height, chair-backs and heels worn into it
-          c = mix(vec3(0.085, 0.175, 0.255) * (0.85 + 0.3 * grime), vec3(0.42, 0.38, 0.32), chip * 0.8);
-          c = mix(c, vec3(0.05, 0.06, 0.08), 0.55 * smoothstep(0.72, 0.86, vnoise(q * vec2(1.3, 24.0))) * smoothstep(0.42, 0.10, abs(vP.y - 0.75)));
-          vec3 V = normalize(cameraPosition - vP); light += strips(vP, reflect(-V, N)) * 0.35;
-        } else if (vP.y < gloss + 0.05) c = vec3(0.30, 0.07, 0.07);
-        float drip = vnoise(vec2(q.x * 6.5, q.y * 0.16)) * 0.7 + vnoise(vec2(q.x * 19.0, q.y * 0.4)) * 0.3; c *= mix(vec3(1.0), vec3(0.74, 0.62, 0.48), smoothstep(0.58, 0.80, drip) * smoothstep(2.4, 7.0, vP.y));   // the roof leaks
-        if (vP.y > 1.0 && vP.y < 4.4 && onWall(vP, W, n8)) {
-          vec3 before = c;
-          paste(q + vec2(k * 5.0, 0.30), vec2(1.15, 1.30), 9.0 + k, 0.46 * smoothstep(4.0, 3.0, vP.y), 0.12, 1.0, c);
-          paste(q + vec2(k * 3.0, 0.95), vec2(1.55, 1.75), 2.0 + k, 0.22 * smoothstep(4.0, 3.2, vP.y), 0.25, 1.0, c);
-          if (c != before) c *= vec3(0.86, 0.82, 0.74);
-        }
+        c = wornWall(q, vec3(0.80, 0.68, 0.48), vec3(0.085, 0.175, 0.255), vec3(0.42, 0.38, 0.32), vec3(0.30, 0.07, 0.07), vec3(0.74, 0.62, 0.48));
+        if (vP.y < GLOSS) { vec3 V = normalize(cameraPosition - vP); light += strips(vP, reflect(-V, N)) * 0.35; }
       }
       if (doorLabel(vP)) c = vec3(0.025, 0.02, 0.02);
       c *= mix(0.62, 1.0, smoothstep(0.0, 0.5, vP.y + (vP.y < 0.2 ? 1.0 : 0.0)));
