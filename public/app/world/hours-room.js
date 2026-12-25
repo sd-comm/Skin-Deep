@@ -1,8 +1,8 @@
 // ══ AFTER HOURS: THE ROOM ══ loads the baked building (?look=hours) and runs the few things in it that move
 // Nothing is modelled here: tools/mosques/after-hours.mjs builds it and bake.mjs lights it. Finishes: hours-surfaces.js. Measurements: hours-plan.js.
 import { fetchModel } from '../mosques/mosque.js';
-import { AXIS, DIAG, SPOT, M } from './hours-plan.js';
-import { H, loadSurfaces, roomMaterial, latticeMaterial } from './hours-surfaces.js';
+import { AXIS, DIAG, BAY, SPOT, WINDOWS, WIN, M } from './hours-plan.js';
+import { H, loadSurfaces, roomMaterial, latticeMaterial, paneMaterial } from './hours-surfaces.js';
 const THREE = window.THREE, URL_ = 'mosques/after-hours/model.bin';
 
 export const model = fetchModel(URL_);                                       // main.js waits for this behind the splash
@@ -22,6 +22,11 @@ export function buildRoom({ renderer, lite, data }) {
   const pane = latticeMaterial({ lite });
   for (const k of [0, 1, 2, 3, 5, 6, 7]) { const w = k % 2 ? 3.4 : 3.0, h = 5.6, g = new THREE.PlaneGeometry(w, h); g.translate(0, h / 2, 0); const U = g.attributes.uv, P = g.attributes.position; for (let i = 0; i < 4; i++) U.setXY(i, P.getX(i), P.getY(i));
     const th = k * Math.PI / 4, d = (k % 2 ? DIAG : AXIS) + 1.38, m = new THREE.Mesh(g, pane); m.position.set(Math.sin(th) * d, 0, Math.cos(th) * d); m.rotation.y = th + Math.PI; m.updateMatrixWorld(); m.matrixAutoUpdate = false; objects.push(m); }
+
+  // The twelve casements: a pane in each, just behind the bars. uv is in metres, x from the middle and y from the floor
+  const wet = paneMaterial({ lite }), top = WIN.s + Math.sqrt((WIN.a + WIN.c) ** 2 - WIN.c ** 2);
+  for (const [k, i] of WINDOWS) { const g = new THREE.PlaneGeometry(WIN.a * 2, top - WIN.sill); g.translate(0, (top + WIN.sill) / 2, 0); const U = g.attributes.uv, P = g.attributes.position; for (let j = 0; j < 4; j++) U.setXY(j, P.getX(j), P.getY(j));
+    const th = k * Math.PI / 4, m = new THREE.Mesh(g, wet); m.rotation.y = th + Math.PI; m.position.set(i * BAY, 0, WIN.z - .012).applyAxisAngle(new THREE.Vector3(0, 1, 0), th + Math.PI); m.position.x += Math.sin(th) * AXIS; m.position.z += Math.cos(th) * AXIS; m.updateMatrixWorld(); m.matrixAutoUpdate = false; m.renderOrder = 3; objects.push(m); }
 
   // ── What moves ── the fan, and a drop falling from the roof steel into the bucket. `hit` runs as it lands.
   const [bx, bz] = SPOT.bucket, drop = new THREE.Mesh(new THREE.SphereGeometry(0.010, 8, 6), new THREE.MeshBasicMaterial({ color: 0xaab4ba })); drop.visible = false; objects.push(drop);

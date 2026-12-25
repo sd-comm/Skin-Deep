@@ -2,14 +2,14 @@
 // All of it is made here from noise and sine waves: there are no recordings, no voices and no recitation.
 // It starts with the visitor's first key or tap (browsers allow nothing earlier), drops away while an exhibit is open and stops inside the mosques.
 import { core } from '../core.js';
-import { SPOT, FAILING } from './hours-plan.js';
+import { SPOT, FAILING, WINDOWS, BAY, AXIS } from './hours-plan.js';
 
 const ICON = ['<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/>', '<path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/>', '<path d="M16 9.5l5 5M21 9.5l-5 5"/>'];
 const KEEP = 'hours-sound';
 
 export function makeSound() {
   let on = true, ctx = null, master, dry, wet, gone = false, level = 0; try { on = localStorage.getItem(KEEP) !== 'off'; } catch {}
-  const beds = {}, tubes = core.floaters.map(f => [f.mesh.position.x, f.mesh.position.z]);
+  const beds = {}, tubes = core.floaters.map(f => [f.mesh.position.x, f.mesh.position.z]), panes = WINDOWS.map(([k, i]) => { const a = k * Math.PI / 4; return [Math.sin(a) * AXIS - Math.cos(a) * i * BAY, Math.cos(a) * AXIS + Math.sin(a) * i * BAY]; });
 
   // ── The button ──
   const btn = document.createElement('button'); btn.id = 'hours-sound'; btn.className = 'g-round'; btn.type = 'button';
@@ -36,6 +36,7 @@ export function makeSound() {
     const hum = gain(1); for (const [f, a] of [[100, 1], [200, 0.45], [300, 0.28], [500, 0.10]]) { const o = ctx.createOscillator(), g = gain(a); o.frequency.value = f; node(o, g, hum); o.start(); } bed('hum', hum);
     const buzz = ctx.createOscillator(); buzz.type = 'sawtooth'; buzz.frequency.value = 100; buzz.start(); bed('buzz', buzz, filt('bandpass', 1900, 0.8));
     bed('fan', loop(N, 0.6), filt('lowpass', 210)); bed('car', loop(N, 0.8), filt('bandpass', 420, 0.5)); bed('air', loop(N, 0.3), filt('lowpass', 95));
+    const diesel = gain(1); for (const [f, a] of [[41, 1], [82.6, 0.5], [124, 0.22]]) { const o = ctx.createOscillator(), g = gain(a); o.type = 'triangle'; o.frequency.value = f; node(o, g, diesel); o.start(); } bed('bus', diesel, filt('lowpass', 210)); bed('far', loop(N, 0.45), filt('bandpass', 170, 0.6)); bed('glass', loop(N, 1.1), filt('bandpass', 2100, 0.5));
   }
   function wake() { if (gone || !on) return; if (!ctx) build(); if (ctx && ctx.state === 'suspended') ctx.resume(); }
   for (const t of ['pointerdown', 'keydown', 'touchend']) document.addEventListener(t, wake, { capture: true, passive: true });
@@ -53,7 +54,7 @@ export function makeSound() {
 
   let nextTap = 0, nextTick = 0, last = 0;
   // Called every frame the hall is drawn
-  function update(t, yaw, flick, car) {
+  function update(t, yaw, flick, car, street) {
     last = performance.now(); if (!ctx || ctx.state !== 'running') return;
     const P = core.player.position; ear.x = P.x; ear.z = P.z; ear.s = Math.sin(yaw); ear.c = Math.cos(yaw);
     if (t > nextTap) { nextTap = t + 1.5 + Math.random() * 0.7; plink(...SPOT.wash, 620 + Math.random() * 90, 0.12, 0.07); }
@@ -63,6 +64,9 @@ export function makeSound() {
     const gust = 1 + 0.30 * Math.sin(t * 0.21) + 0.16 * Math.sin(t * 0.53 + 2), f = from(...SPOT.fan), b = from(...tubes[FAILING]);
     set('rain', 0.085 * gust); set('hiss', 0.010 * gust); set('patter', 0.085 * gust); set('air', 0.10);
     set('hum', 0.016 / (1 + near * near * 0.10), np * 0.6); set('buzz', (0.004 + (0.9 - flick) * 0.05) / (1 + b.d * b.d * 0.10), b.pan); set('fan', 0.16 / (1 + f.d * f.d * 0.07), f.pan); set('car', car.x * 0.11, from(Math.sin(car.y) * 26, Math.cos(car.y) * 26).pan);
+    // The street, through the glass: the night bus, rain on the nearest pane, and a long way off something on a main road that never arrives
+    let pd = 1e3, pp = 0; for (const [x, z] of panes) { const h = from(x, z); if (h.d < pd) { pd = h.d; pp = h.pan; } }
+    set('glass', 0.030 * gust / (1 + pd * pd * 0.06), pp); set('far', 0.05 * Math.max(0, Math.sin(t * 0.047) * Math.sin(t * 0.019 + 1)) ** 2); if (street) set('bus', street.bus * 0.10, from(Math.sin(street.busAngle) * 26, Math.cos(street.busAngle) * 26).pan);
   }
   // The level follows what is going on, whether or not the hall is being drawn
   setInterval(() => { if (!ctx) return; const want = !on || core.getWorld() || performance.now() - last > 700 ? 0 : core.getActiveExhibit() ? 0.10 : 0.9; if (want !== level) { level = want; master.gain.cancelScheduledValues(ctx.currentTime); master.gain.setTargetAtTime(want, ctx.currentTime, want > 0.5 ? 0.9 : 0.25); } }, 200);

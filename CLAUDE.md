@@ -355,8 +355,16 @@ Both re-dress the hall once through `skin.dress` (`shading.js`, called by `core.
 | `hours-plan.js` | measurements, material ids and colours, shared by the model and the shaders |
 | `hours-surfaces.js` | every finish and the light: the baked total, less what the failing tube isn't giving, plus the orb, a passing car and the tubes' reflections. The star lattice is a distance field worked out per pixel (carved, glazed, pierced) |
 | `hours-room.js` | loads the model, splits off the glass, hangs the seven window screens, runs the fan and the drip |
+| `street-plan.js`, `street-surfaces.js`, `street.js` | Whitechapel outside the windows: measurements; every finish, the wet reflections, halos and rain; what moves, worked out from the clock |
 | `hours.js`, `hours-sound.js` | swaps the hall for the room and keeps its clock; rain, tube hum, drips, a cooling urn, all synthesised: no voices, no recitation |
 
+- **Twelve windows** (`WINDOWS`, `WIN` in `hours-plan.js`) look out on Whitechapel Road, Fieldgate Street and Altab Ali Park at about 3 am, laid out from OpenStreetMap as if the hall stood on the
+  East London Mosque's plot. **The mosque itself is left out on purpose**, and the street is **eerily quiet, not alive** (both the user's choice): a car a minute, an empty N25, one person with an umbrella, a fox.
+  Add nothing that makes it busy. With reduced motion nothing moves; if the street can't be fetched the panes are only dark.
+- The street is baked too: `SITE=whitechapel node bake.mjs` (15 s) from `whitechapel.mjs`. Re-bake after changing it, `street-plan.js` or its `LIGHT`.
+- **The shop signs are the real shops in their real order** (the user's choice), as hand-drawn takes on their looks, never copied artwork: `node signs.mjs` draws `signs.html`. A front that can't be confirmed has no sign.
+  Checked against Street View in December 2026 (pictures from autumn 2026 and, west of Greatorex Street, October 2024).
+- `node tools/look/windows.mjs outDir [name:x,z,yaw[,clock] …]` photographs the windows; `clock` holds the street at that second (bus 96, walker 36, fox 183, car 39), `ZOOM`, `DARK=1`, `PERF=1`, `MOBILE=1`.
 - `main.js` loads a look only when its flag is there, and waits for the model behind the splash; if it can't be fetched the usual hall opens. `skin.roam` lets the visitor walk up to all eight walls.
 - In `after-hours.mjs`, parts are placed in wall coordinates. Cut long thin faces with `b.quad` (it grids them) and give neighbours the same rows, or the light bands. Nothing near a wall may
   be taller than 2.9 and stand out from it (the camera is at 3.05).

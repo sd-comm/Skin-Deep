@@ -9,6 +9,8 @@ import { core } from '../core.js';
 import { buildRoom, model } from './hours-room.js';
 import { H } from './hours-surfaces.js';
 import { makeSound } from './hours-sound.js';
+import { street, buildStreet } from './street.js';
+import { W } from './street-surfaces.js';
 const THREE = window.THREE;
 
 // ── The red digital clock every mosque has ── showing the visitor's own time
@@ -31,17 +33,20 @@ function dress({ scene, mirror, hall, floaters }) {
   const plain = hall.hall.material, c = clock(), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   scene.traverse(o => { if (o.material === plain) o.visible = false; }); hall.floor.visible = false;
   const room = buildRoom({ renderer: core.renderer, lite: core.isMobile, data }), sound = QS.has('tour') ? null : makeSound();
-  scene.add(...room.objects, c.mesh); window.__hours = { sound, uniforms: H, tris: room.tris };
+  scene.add(...room.objects, c.mesh);
+  const out = town && buildStreet({ renderer: core.renderer, lite: core.isMobile, data: town, calm: still }); if (out) { scene.add(out.group); core.camera.far = 700; core.camera.updateProjectionMatrix(); }      // the City is a long way off
+  window.__hours = { sound, uniforms: H, street: out, tris: room.tris };
   let next = 0, last = 0;
   c.mesh.frustumCulled = false; c.mesh.onBeforeRender = () => { const t = U.uTime.value; if (t > next) { next = t + 5; c.draw(); }
     const p = t % 19; H.uFlick.value = still || p > 1.6 ? 0.9 : 0.9 - 0.45 * Math.sin(p / 1.6 * Math.PI) ** 2;         // a slow sag every so often, never a strobe
-    const u = (t % 37 - 12) / 5.5; H.uCar.value.set(still || u < 0 || u > 1 ? 0 : Math.sin(u * Math.PI) ** 1.5, -2.9 + u * 2.9);   // every so often a car goes by on the left
-    room.update(t, Math.min(0.1, t - last), still, () => sound?.drip()); last = t; sound?.update(t, core.getYaw(), H.uFlick.value, H.uCar.value); };
+    H.uOut.value = W.uOut.value = Math.min(1, U.uOrbI.value * U.uOrbI.value) * (0.90 + 0.10 * U.uReveal.value);                 // the view is there before the lights come up, and stands back while an exhibit is open
+    const seen = out?.update(t); H.uCar.value.set(seen ? seen.bright : 0, seen ? seen.angle : 0);                               // the car outside, swinging its headlights through the lattices
+    room.update(t, Math.min(0.1, t - last), still, () => sound?.drip()); last = t; sound?.update(t, core.getYaw(), H.uFlick.value, H.uCar.value, seen); };
   skin.roam = true;                                                                   // the walls have things on them here: let people come up to them
   mirror.visible = false;                                                             // carpet doesn't reflect
   hall.lampMat.visible = false;
   floaters.forEach(f => { f.beamCone.material.uniforms.uColor.value.set(0x26292e); });
 }
 
-const data = await model;                                                              // if the room can't be fetched this file fails, and the usual hall opens instead
+const [data, town] = await Promise.all([model, street]);                                                              // if the room can't be fetched this file fails, and the usual hall opens instead
 skin.dress = dress; document.documentElement.classList.add('hours');

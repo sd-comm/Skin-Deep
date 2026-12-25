@@ -1,0 +1,52 @@
+<!doctype html><meta charset="utf-8"><title>signs</title>
+<link href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@700&family=Anton&family=Archivo+Black&family=Archivo+Narrow:wght@700&family=Lobster&family=Libre+Caslon+Text:wght@700&family=Bowlby+One&family=Outfit:wght@400;500;600;700;800&display=block" rel="stylesheet">
+<canvas id="c" width="2048" height="2048"></canvas>
+<script>
+// Shop signs for the streets outside the after-hours hall: the real shops of this stretch of Whitechapel Road and Fieldgate Street (names and order from
+// OpenStreetMap and Street View, autumn 2026), each a hand-drawn take on the shop's own look, never a copy of its artwork. A front that couldn't be made out stays blank.
+// 2 x 16 cells, 1024 x 128 each (SIGN in public/app/world/street-plan.js). `w` is how wide the board is for a height of 128, so lettering isn't stretched on it.
+const A = '"Archivo Black"', N = '"Archivo Narrow"', X = 'Anton', L = 'Lobster', S = '"Libre Caslon Text"', B = '"Anek Bangla"', R = 'Outfit', G = '"Bowlby One"';
+const T = (g, t, f, s, x, y, ink, o = {}) => { g.save(); g.translate(x, y); if (o.lean) g.transform(1, 0, -o.lean, 1, 0, 0); if (o.sx) g.scale(o.sx, 1); g.font = `${o.w || (/Archivo Narrow|Anek|Caslon|Outfit/.test(f) ? 700 : 400)} ${s}px ${f}`; g.textAlign = o.al || 'center'; if (o.gap) g.letterSpacing = o.gap + 'px'; if (o.edge) { g.strokeStyle = o.edge; g.lineWidth = o.ew || 8; g.lineJoin = 'round'; g.strokeText(t, 0, 0); } g.fillStyle = ink; g.fillText(t, 0, 0); g.restore(); };
+const box = (g, c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); }, oval = (g, c, x, y, a, b, lw) => { g.beginPath(); g.ellipse(x, y, a, b, 0, 0, 7); if (lw) { g.strokeStyle = c; g.lineWidth = lw; g.stroke(); } else { g.fillStyle = c; g.fill(); } }, poly = (g, c, ...p) => { g.fillStyle = c; g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.fill(); };
+const star = (g, c, x, y, r) => { g.strokeStyle = c; g.lineWidth = 7; g.lineJoin = 'round'; g.beginPath(); for (let i = 0; i < 11; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * .5 : r; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.stroke(); };
+const bike = (g, c, x, y, k) => { for (const e of [-1, 1]) oval(g, c, x + e * 24 * k, y + 10 * k, 15 * k, 15 * k, 4 * k); g.strokeStyle = c; g.lineWidth = 4 * k; g.beginPath(); for (const [a, b] of [[-24, 10], [-12, -12], [14, -12], [0, 10], [-24, 10]]) g.lineTo(x + a * k, y + b * k); g.moveTo(x, y + 10 * k); g.lineTo(x - 14 * k, y - 18 * k); g.moveTo(x + 24 * k, y + 10 * k); g.lineTo(x + 12 * k, y - 20 * k); g.stroke(); };
+const LIST = {
+  0: [1700, '#5b7fae', (g) => { oval(g, '#e8edf2', 150, 74, 110, 38, 6); T(g, 'IMPORT', S, 40, 150, 88, '#e8edf2'); T(g, "AYTAN'S", G, 88, 1010, 78, '#dfe6ee', { edge: '#2c4a73', ew: 12, sx: 1.25 }); T(g, 'MANUFACTURERS OF ADULTS & CHILDRENS JEANS', N, 34, 1000, 117, '#eef2f6', { lean: .2 }); }],
+  12: [1700, '#5b7fae', (g) => { T(g, 'JACKETS & CASUALWEAR', N, 62, 640, 88, '#eef2f6', { lean: .2, sx: 1.2 }); oval(g, '#e8edf2', 1480, 66, 120, 40, 6); T(g, 'EXPORT', S, 42, 1480, 81, '#e8edf2'); }],
+  1: [1080, '#e9ecea', (g) => { oval(g, '#2d6f9f', 92, 58, 62, 40); oval(g, '#e9ecea', 100, 66, 40, 20); T(g, 'EAST LONDON BOOK SHOP', A, 52, 610, 56, '#d8301f', { sx: .98 }); T(g, 'AND ISLAMIC CLOTHES', A, 48, 610, 108, '#d8301f'); }],
+  2: [600, '#1f7a45', (g) => { box(g, '#f1f1ec', 0, 0, 92, 128); box(g, '#f1f1ec', 0, 106, 600, 22); poly(g, '#1f7a45', [18, 50], [46, 20], [76, 50], [60, 50], [46, 38], [18, 66]); poly(g, '#1f7a45', [18, 84], [46, 62], [76, 72], [46, 100]); T(g, 'স্ট্যান্ডার্ড এক্সচেঞ্জ', B, 46, 345, 46, '#fff'); T(g, 'Standard Exchange Company', N, 41, 345, 92, '#fff'); }],
+  3: [1500, '#1c3fa8', (g) => { for (const [x, y, w, h] of [[232, 24, 26, 80], [205, 51, 80, 26]]) box(g, '#fff', x, y, w, h); T(g, 'TOWER BRIDGE HOSPITAL', R, 74, 850, 74, '#fff', { gap: 2 }); T(g, 'PRIVATE MEDICAL CLINIC', R, 30, 850, 112, '#dbe4ff', { w: 400, gap: 3 }); }],
+  4: [660, '#f4efe6', (g) => { T(g, 'HFC', X, 116, 330, 112, '#d61f1c', { lean: .28, sx: 1.25 }); box(g, '#d61f1c', 552, 18, 84, 92); T(g, 'HFC', X, 48, 594, 82, '#fff', { lean: .25 }); }],
+  5: [1200, '#12a19a', (g) => { T(g, 'HBL', R, 82, 130, 92, '#fff', { gap: 6 }); T(g, 'HBL BANK UK', R, 42, 1010, 78, '#fff'); }],
+  6: [600, '#c92f22', (g) => { box(g, '#16110f', 0, 0, 600, 16); T(g, 'KA', S, 92, 300, 92, '#1b1210', { sx: 1.15 }); T(g, 'CONTRACTORS LTD', S, 25, 300, 120, '#1b1210', { gap: 2 }); }],
+  7: [900, '#47247a', (g) => { poly(g, '#d9cdea', [720, 0], [900, 0], [900, 128], [790, 128]); T(g, 'HUMAN APPEAL', R, 68, 430, 88, '#fff', { w: 800 }); g.save(); g.translate(82, 64); for (let i = 0; i < 3; i++) { g.rotate(2.094); poly(g, '#fff', [-8, -6], [8, -40], [26, -32], [10, -2]); } g.restore(); }],
+  8: [1160, '#121014', (g) => { T(g, 'Superdrug', R, 84, 500, 90, '#fff', { w: 500, gap: 2 }); star(g, '#f0509a', 780, 60, 38); }],
+  9: [1160, '#0f5b3a', (g) => { T(g, 'Holland', S, 70, 390, 88, '#fff'); T(g, 'Barrett', S, 70, 775, 88, '#fff'); oval(g, '#9ccb3b', 580, 72, 22, 26, 11); poly(g, '#9ccb3b', [580, 44], [604, 14], [612, 40]); }],
+  10: [680, '#0d0b0b', (g) => { T(g, 'PERFUMES', S, 80, 340, 78, '#dcc79a'); T(g, 'OF ARABIA', S, 32, 340, 116, '#b9a478', { gap: 8 }); }],
+  11: [1160, '#2c3a40', (g) => { T(g, 'SUNNAMUSK', R, 72, 760, 80, '#c8a878', { w: 400, gap: 12 }); T(g, 'LONDON', R, 26, 760, 112, '#c8a878', { w: 400, gap: 14 }); }],
+  13: [680, '#f0b51c', (g) => { box(g, '#d32a1e', 0, 0, 680, 54); T(g, 'WORKWEAR LONDON', A, 46, 340, 44, '#ffe14a', { sx: 1.15 }); T(g, 'BOOTS · HI VIS · TOOLS', A, 40, 340, 104, '#b3221a'); }],
+  14: [680, '#1d55b8', (g) => { T(g, 'BA Exchange (UK) Ltd', N, 70, 340, 78, '#fff', { sx: 1.08 }); box(g, '#dbe6fb', 60, 98, 560, 5); }],
+  15: [600, '#f3f1ea', (g) => { T(g, 'WORKWEAR ZONE', A, 56, 300, 62, '#d5281f', { sx: 1 }); for (let i = 0; i < 6; i++) box(g, ['#1d8f4e', '#f0b51c', '#2167b8', '#d5281f', '#f07a1c', '#333'][i], 60 + i * 84, 78, 62, 12); T(g, 'DAILY ESSENTIALS', N, 28, 300, 118, '#1d5f9a', { gap: 3 }); }],
+  16: [600, '#d9d8d2', (g) => T(g, 'MUBARAKAH', S, 74, 300, 90, '#24493a', { sx: 1 })],
+  17: [1350, '#1a49a6', (g) => { T(g, 'FOOD BAZAR', S, 74, 675, 66, '#fff', { gap: 3 }); T(g, 'ফুড বাজার, হোয়াইটচ্যাপেল', B, 40, 675, 112, '#fff'); for (const x of [180, 1170]) { T(g, 'Opening', L, 46, x, 56, '#ffcf3a'); T(g, 'Soon', L, 46, x, 100, '#ffcf3a'); } }],
+  18: [1700, '#0e5138', (g) => { T(g, 'stacks', G, 96, 850, 94, '#e5402f', { edge: '#f3d9c4', ew: 7, sx: 1.05 }); T(g, '133', S, 40, 70, 112, '#e6dcc0'); }],
+  19: [1100, '#1583c8', (g) => { g.fillStyle = '#fff'; g.beginPath(); g.arc(98, 66, 28, Math.PI, 0); g.fill(); poly(g, '#fff', [98, 18], [106, 42], [90, 42]); for (const x of [54, 142]) { box(g, '#fff', x - 5, 34, 10, 72); poly(g, '#fff', [x, 12], [x + 9, 34], [x - 9, 34]); } box(g, '#fff', 70, 72, 56, 34); T(g, 'ISLAMIC RELIEF', X, 78, 600, 80, '#fff', { gap: 5, sx: 1.2 }); T(g, 'DONATE  -  SHOP  -  VOLUNTEER', N, 32, 600, 118, '#fff', { gap: 3 }); }],
+  20: [1350, '#f2c21a', (g) => { oval(g, '#17130c', 90, 64, 56, 56, 6); bike(g, '#17130c', 90, 62, 1.05); oval(g, '#17130c', 222, 64, 44, 44, 6); T(g, 'W', S, 56, 222, 84, '#17130c'); T(g, 'WHITECHAPEL CYCLES', S, 80, 800, 92, '#17130c', { sx: .98 }); }],
+  21: [1350, '#f1f2f2', (g) => { T(g, 'DAILY ESSENTIAL', N, 40, 180, 78, '#2358b4'); box(g, '#2358b4', 340, 78, 640, 50); T(g, 'DOT PRINT', A, 72, 690, 66, '#1f3f9e'); oval(g, '#d5281f', 400, 40, 24, 24, 9); T(g, 'DESIGN & PRINT', N, 36, 690, 115, '#fff', { gap: 3 }); T(g, 'FSJ EXPRESS LTD', N, 42, 1170, 78, '#d5281f'); }],
+  22: [1000, '#e9eaec', (g) => { ['#d5281f', '#f0a01c', '#2e9e57', '#2167b8'].forEach((c, i) => { g.strokeStyle = c; g.lineWidth = 9; g.beginPath(); g.arc(170, 104, 86 - i * 13, Math.PI, 0); g.stroke(); }); T(g, 'rainbow house', R, 84, 610, 88, '#2b4a8c', { w: 600 }); }],
+  25: [1100, '#1546a8', (g) => { box(g, '#f4f4f2', 250, 0, 850, 128); T(g, 'TESCO', S, 86, 520, 78, '#d9241f', { sx: 1.05 }); for (let i = 0; i < 5; i++) poly(g, '#1546a8', [352 + i * 70, 94], [402 + i * 70, 94], [390 + i * 70, 112], [340 + i * 70, 112]); T(g, 'express', S, 72, 895, 82, '#1546a8', { lean: .2 }); }],
+  26: [1024, '#080808', (g) => T(g, '143.9', X, 120, 512, 116, '#ff4a2a')], 27: [1024, '#080808', (g) => T(g, '151.9', X, 120, 512, 116, '#ff4a2a')], 28: [1024, '#080808', (g) => T(g, '162.9', X, 120, 512, 116, '#ff4a2a')],
+  29: [1250, '#14100e', (g) => { T(g, 'Maedah', L, 104, 560, 98, '#ff6a3c', { sx: 1.1 }); T(g, 'GRILL', X, 58, 860, 92, '#f1e8dc', { gap: 6 }); }],
+  30: [1250, '#1e3a2b', (g) => T(g, 'WHITECHAPEL BELL FOUNDRY', S, 62, 625, 86, '#e9ddb8', { gap: 1 })],
+  31: [1024, '#050505', (g) => { T(g, 'N25', A, 100, 170, 100, '#ffb21a'); T(g, 'Ilford', N, 92, 620, 96, '#ffb21a'); }],
+};
+(async () => {
+  const g = document.getElementById('c').getContext('2d'); await document.fonts.ready;
+  await Promise.all([...[A, N, X, L, S, G].map(f => document.fonts.load(`${/Narrow|Caslon/.test(f) ? 700 : 400} 60px ${f}`, 'Aa')), document.fonts.load(`700 60px ${B}`, 'ফুড'), ...[400, 500, 600, 700, 800].map(w => document.fonts.load(`${w} 60px ${R}`, 'Aa'))]);
+  let r = 7; const rnd = () => (r = r * 16807 % 2147483647) / 2147483647;
+  for (const [k, [w, ground, draw]] of Object.entries(LIST)) { const i = +k; g.save(); g.translate((i % 2) * 1024, (i >> 1) * 128); g.beginPath(); g.rect(0, 0, 1024, 128); g.clip(); g.scale(1024 / w, 1); g.fillStyle = ground; g.fillRect(0, 0, w, 128); draw(g);
+    if (!(i > 25 && i < 30) && i !== 31 && i !== 4) for (let k = 0; k < 60; k++) { g.fillStyle = `rgba(${rnd() < .6 ? '20,16,12' : '200,195,185'},${rnd() * .10})`; g.fillRect(rnd() * w, rnd() * 60 - 20, 2 + rnd() * 26, 30 + rnd() * 130); }   // years of rain
+    g.restore(); }
+  window.done = true;
+})();
+</script>

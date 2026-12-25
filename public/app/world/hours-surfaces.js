@@ -6,13 +6,14 @@ import { U } from './shading.js';
 import { R, PRINT, WALLS } from './look-kit.js';
 import { BAKE_MAX } from '../mosques/light.js';
 import { paintStone } from '../mosques/stone.js';
-import { PAL, SPOT, SILL, TUBE_Y, FAN_Y, FAILING, NICHE, WASH, BAY, AXIS } from './hours-plan.js';
+import { PAL, SPOT, SILL, TUBE_Y, FAN_Y, FAILING, NICHE, WASH, BAY, AXIS, WINDOWS, WIN } from './hours-plan.js';
 const THREE = window.THREE;
 
 export const H = {
   uFlick: { value: 0.9 }, uCar: { value: new THREE.Vector2() },              // one tube is on its way out; a car passing: how bright, and which way it is
   uFan: { value: 0 }, uDrip: { value: 9 },                                   // the fan's angle; seconds since the last drop landed
   uSand: { value: null }, uSandN: { value: null },
+  uOut: { value: 1 },                                                        // the street outside: how much of it is let in (street-surfaces.js has the same number)
 };
 export function loadSurfaces(renderer, lite) { const [a, b] = paintStone(renderer, 'sand', lite ? 512 : 1024, Math.min(8, renderer.capabilities.getMaxAnisotropy()), 7); H.uSand.value = a; H.uSandN.value = b; }
 
@@ -42,6 +43,17 @@ const LIGHTS = /* glsl */`
   vec3 orbE(vec3 p, vec3 n) { vec3 L = uOrbPos - p; return vec3(1.0, 0.54, 0.22) * orbLight(p) * (max(dot(n, normalize(L)), 0.0) * 0.8 + 0.2) * 1.5; }
   vec3 film(vec3 x) { x *= 1.22; x = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14); return pow(clamp(x, 0.0, 1.0), vec3(1.0 / 2.2)); }
   float grain() { return (hash(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) * 0.020; }`;
+
+// ── Light through the windows ── a street lamp out beyond each one throws its bars across the floor. p: a point on the floor
+const HAS = [0, 2, 4, 6].map(k => [-2, -1, 1, 2].map(i => WINDOWS.some(w => w[0] === k && w[1] === i) ? '1.0' : '0.0'));
+const PANES = /* glsl */`
+  uniform float uOut;
+  float slot(float x, float half_, float soft) { return smoothstep(half_ + soft, max(half_ - soft, 0.0), abs(x)) * min(1.0, half_ / soft); }
+  float panes(vec2 q, float soft) { float R = ${f(WIN.a + WIN.c)}, y = max(q.y - ${f(WIN.s)}, 0.0), hw = sqrt(max(R * R - y * y, 0.0)) - ${f(WIN.c)}, in_ = smoothstep(-soft, soft, hw - abs(q.x)) * smoothstep(-soft, soft, q.y - ${f(WIN.sill + .05)}), bars = 0.0;
+    ${WIN.bars.map(x => `bars = max(bars, slot(q.x - ${f(x)}, 0.022, soft));`).join(' ')} ${WIN.rails.map(y => `bars = max(bars, slot(q.y - ${f(y)}, ${y === WIN.s ? '0.035' : '0.020'}, soft));`).join(' ')} return in_ * (1.0 - bars); }
+  float throughWindows(vec2 p) { float sum = 0.0;
+    ${[[0, '0.0, 1.0', '-1.0, 0.0'], [2, '1.0, 0.0', '0.0, 1.0'], [4, '0.0, -1.0', '1.0, 0.0'], [6, '-1.0, 0.0', '0.0, -1.0']].map(([k, out, along], j) => `{ float away = ${f(AXIS + .46)} - dot(p, vec2(${out})), lat = dot(p, vec2(${along})); if (away > 1.5 && away < 14.0) { float t = away / (away + 7.0), bay = clamp(floor((lat + t * 2.2) / ${f(BAY)} + 0.5), -2.0, 2.0), lamp = bay * ${f(BAY)} - 2.6, x = lat + (lamp - lat) * t - bay * ${f(BAY)}, y = 8.6 * t; float has = bay == -2.0 ? ${HAS[j][0]} : bay == -1.0 ? ${HAS[j][1]} : bay == 1.0 ? ${HAS[j][2]} : bay == 2.0 ? ${HAS[j][3]} : 0.0; if (has > 0.5) sum += panes(vec2(x, y), 0.03 + away * 0.018) * smoothstep(14.0, 5.0, away); } }`).join(' ')}
+    return sum; }`;
 
 // ── The carpet ── rows of plain niches facing the mihrab, woven, faded and walked on for years. No tape and no pale outlines: they read as graphics, not carpet
 const CARPET = /* glsl */`
@@ -93,7 +105,7 @@ const VERT = /* glsl */`
   }`;
 
 const FRAG = (lite, glass) => /* glsl */`
-  ${HEAD} ${PRINT} ${WALLS} ${GIRIH} ${LIGHTS} ${CARPET}
+  ${HEAD} ${PRINT} ${WALLS} ${GIRIH} ${LIGHTS} ${PANES} ${CARPET}
   in vec3 vD, vE; in vec2 vUv; in float vA; flat in float vM, vT; out vec4 outC;
   uniform sampler2D uSand, uSandN; uniform float uDrip;
   ${['WOOD', 'PAINT', 'METAL', 'PLASTIC', 'CLOTH', 'LEATHER', 'BOOK'].map(pal).join('\n  ')}
@@ -181,6 +193,7 @@ const FRAG = (lite, glass) => /* glsl */`
       float soft = 0.030 + away * 0.012, star = smoothstep(0.045 - soft, 0.045 + soft, girih(vec2(lat / fan, away * 0.55) / 0.62) * 0.62 + 0.008);
       light += SODIUM * smoothstep(1.9, 1.3, abs(lat) / fan) * smoothstep(8.5, 0.5, away) * open_ * star * 1.15 * rv;
       float turn = near * 0.78539816 - uCar.y, sh = lat / fan + turn * 2.2, sweep = uCar.x * exp(-turn * turn * 2.6) * open_; if (sweep > 0.01) light += vec3(.95, .97, 1.0) * sweep * smoothstep(1.7, 1.1, abs(sh)) * smoothstep(13.0, 1.0, away) * smoothstep(0.045 - soft, 0.045 + soft, girih(vec2(sh, away * 0.35) / 0.62) * 0.62) * 1.7 * rv; }
+    if ((M == 3 || M == 6 || M == 22) && N.y > 0.4 && vP.y < 0.2) light += vec3(1.0, .74, .48) * throughWindows(vP.xz) * uOut * mix(0.50, 0.62, rv) * 0.95;      // there before the room's own lights are
     vec3 col = alb * 0.3183099 * light * (f0 > 0.5 ? 0.25 : 1.0);
     float nv = max(dot(N, V), 0.02); if (sheen > 0.0) col += alb * light * 0.3183 * sheen * pow(1.0 - nv, 3.0) * 1.6;
 
@@ -221,3 +234,19 @@ export const latticeMaterial = ({ lite = false } = {}) => new THREE.RawShaderMat
       vec3 col = mix(hit > 1.5 || ${lite} ? street * 0.85 : side, strap, face);
       outC = vec4(film(col * rv * mix(0.6, 1.0, pow(fogOf(vP), 0.35))) + grain(), 1.0);
     }` });
+
+// ── The glass ── one pane behind each casement: drops standing on it and running down, a little breath in the corners, and the strip lights inside caught in it
+export const paneMaterial = ({ lite = false } = {}) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, uniforms: { ...U, ...R, ...H },
+  vertexShader: 'precision highp float; in vec3 position; in vec2 uv; uniform mat4 modelMatrix, viewMatrix, projectionMatrix; out vec3 vP, vN; out vec2 vUv; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vP = p.xyz; vN = mat3(modelMatrix)[2]; vUv = uv; gl_Position = projectionMatrix * viewMatrix * p; }',
+  fragmentShader: /* glsl */`
+    ${HEAD} ${PRINT} ${LIGHTS}
+    in vec2 vUv; out vec4 outC; uniform float uOut;
+    // Drops: x how much of one is here, yz which way its face leans
+    vec3 beads(vec2 q, float n, float amount, float fall) { vec2 g = q * n; float col = floor(g.x), h0 = hash(vec2(col, 7.0)); g.y += uTime * fall * (0.4 + h0); vec2 id = floor(g), c = fract(g) - 0.5; float h = hash(id); if (h > amount) return vec3(0.0); vec2 o = (vec2(hash(id + 3.0), hash(id + 8.0)) - 0.5) * 0.55; c -= o; c.y *= fall > 0.0 ? 0.55 : 0.85; float r = 0.10 + 0.20 * hash(id + 5.0), d = length(c); return vec3(smoothstep(r, r * 0.7, d), c / r); }
+    void main() { vec3 V = normalize(cameraPosition - vP), N = normalize(vN); vec2 q = vUv; float px = max(length(dFdx(q)), length(dFdy(q))), rv = revealAt(vP), fr = 0.045 + 0.9 * pow(1.0 - abs(dot(N, V)), 5.0); vec3 Rf = reflect(-V, N), c = vec3(0.0);
+      for (int i = 0; i < 9; i++) { float t = (${f(TUBE_Y)} - vP.y) / (abs(Rf.y) < 1e-3 ? 1e-3 : Rf.y); if (t < 0.0) break; vec3 h = vP + Rf * t; vec2 d = abs(h.xz - uBeamP[i]) - vec2(1.2, 0.03); float e = length(max(d, 0.0)), w = 0.02 + t * 0.004; c += (i == 3 || i == 6 ? OLD : COLD) * (i == ${FAILING} ? uFlick : 1.0) * uBeamI[i] * smoothstep(w, 0.0, e) * 2.2; }
+      c += vec3(.030, .027, .022) * rv * level(); c *= fr * 1.6; float a = fr * 0.5 * rv;
+      float near = smoothstep(${lite ? '0.012, 0.003' : '0.020, 0.004'}, px); if (near > 0.0) { vec3 b1 = beads(q, 26.0, 0.42, 0.0), b2 = beads(q + 3.7, 55.0, 0.40, 0.0), run = beads(q + 9.1, 9.0, 0.10, 0.9); float on = max(max(b1.x, b2.x * 0.8), run.x), lean = b1.x > 0.5 ? b1.z : run.x > 0.5 ? run.z : b2.z; float track = smoothstep(0.05, 0.0, abs(fract(q.x * 9.0 + 0.9) - 0.5)) * 0.0;
+        vec3 street = mix(vec3(.030, .026, .026), vec3(1.0, .72, .42), smoothstep(-0.15, -0.95, lean) * 0.30) * uOut; c = mix(c, street + c, on * near); a = max(a, on * near * 0.62); }
+      float corner = smoothstep(0.75, 0.0, q.y - ${f(WIN.sill)} + 0.35 * vnoise(q * vec2(2.0, 1.0)) - 0.25 * smoothstep(0.7, 1.5, abs(q.x))) * (0.6 + 0.4 * vnoise(q * 7.0)); c += vec3(.060, .050, .042) * corner * 0.5 * uOut; a = max(a, corner * 0.26);
+      outC = vec4(film(c), a); }` });

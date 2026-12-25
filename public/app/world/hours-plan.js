@@ -23,3 +23,6 @@ export const PAL = {
   LEATHER: [[.045, .036, .034], [.185, .090, .042], [.095, .052, .032], [.44, .43, .40], [.060, .080, .160], [.30, .060, .050], [.27, .19, .11]],
   BOOK: [[.045, .120, .075], [.200, .036, .036], [.038, .055, .130], [.050, .042, .042], [.230, .130, .060], [.300, .255, .175], [.040, .130, .145], [.130, .040, .090]],
 };
+// ── The windows ── steel casements in the blind arches, all but the wash room's and the one behind the curtain. [wall, bay]
+export const WINDOWS = [[0, -2], [0, 2], [2, -2], [2, -1], [2, 2], [4, -2], [4, -1], [4, 1], [4, 2], [6, -2], [6, -1], [6, 2]];
+export const WIN = { a: 1.55, s: 3.4, c: .95, sill: 1.67, z: -.46, bars: [-.517, .517], rails: [2.535, 3.4, 4.265, 5.02] };   // half width, springing, centres past the middle; z behind the wall face
