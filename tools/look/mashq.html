@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf8"><link href="https://fonts.googleapis.com/css2?family=Gulzar&display=block" rel="stylesheet">
+<body style="margin:0;background:#fff"><canvas id="c" width="1024" height="1024"></canvas><script type="module">
+// Siyah mashq: a calligrapher's practice sheet, single letters written over one another until the page is nearly black.
+// SINGLE letters only, never words. Left out on purpose: the letters that open surahs of the Qur'an, and those that spell the name of God.
+const LETTERS = [...'بجدفوپچژگڈٹ'], N = 1024, x = document.getElementById('c').getContext('2d');
+await document.fonts.load('200px Gulzar', 'بجد'); await document.fonts.ready; window.fontOK = document.fonts.check('200px Gulzar', 'بجد');
+let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+x.fillStyle = '#fff'; x.fillRect(0, 0, N, N); x.textAlign = 'center'; x.textBaseline = 'middle';
+const put = (ch, px, py, size, a, ink) => { x.fillStyle = `rgba(0,0,0,${ink})`; x.font = `${size}px Gulzar`;
+  for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) { x.save(); x.translate(px + ox, py + oy); x.rotate(a); x.fillText(ch, 0, 0); x.restore(); } };   // wraps, so it tiles
+// practice runs: one letter repeated along a slanting line
+for (let i = 0; i < 26; i++) { const ch = LETTERS[Math.floor(rnd() * LETTERS.length)], size = 90 + rnd() * 190, a = -0.42 + (rnd() - 0.5) * 0.3, step = size * (0.34 + rnd() * 0.25), n = 3 + Math.floor(rnd() * 5);
+  let px = rnd() * N, py = rnd() * N; const ink = 0.55 + rnd() * 0.45; for (let k = 0; k < n; k++) { put(ch, px % N, (py + N) % N, size * (0.94 + rnd() * 0.12), a, ink); px += Math.cos(a) * step; py += Math.sin(a) * step + size * 0.07; } }
+window.done = true;
+</script>

@@ -1,4 +1,4 @@
-import { U, makeBeamMaterial } from './world/shading.js';
+import { U, skin, makeBeamMaterial } from './world/shading.js';
 import { buildHall, WALL_AXIS, WALL_DIAG } from './world/hall.js';
 import { pieceGeometry, makeGemMaterial, makeBrassMaterial, slimRing, buildOrb } from './world/pieces.js';
 import { frameMoulding } from './world/geometry.js';
@@ -2313,6 +2313,7 @@ function _bootWarm() {
 
 // Called by js/main.js after every exhibition module has registered itself.
 export function start() {
+  skin.dress?.({ scene, mirror, hall: _hall, floaters, orb: orbMesh });   // another look, if one is asked for: before anything compiles
   // Seed the progress counter now that every exhibition has registered (at module-eval it was
   // empty), so it shows the right "n / total" the moment the minimap fades in.
   _updateProgressLabel();

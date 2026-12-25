@@ -27,6 +27,9 @@ export const U = {
   uPattern:{ value: null },
 };
 
+// An alternative look registers itself here (world/raw.js); core.start() lets it re-dress the finished hall.
+export const skin = { dress: null };
+
 // ── GLSL ──
 const VERT_WORLD = /* glsl */`
   vec4 wp4 = modelMatrix * vec4(position, 1.0);

@@ -474,6 +474,9 @@
     --g-low: max(20px, env(safe-area-inset-bottom)); --joy: 176px;
   }
   .touch { --g-fs: 16px; }
+  /* the raw look (?look=raw, app/world/raw.js): solid backs, because the hall behind is pale. Not in the mosques. */
+  .raw body:not(.in-world) { --g-call: #efb24a; --g-bg: rgba(38,23,21,0.94); }
+  .raw #minimap-label, .raw #minimap-progress { width: max-content; margin-left: auto; margin-right: auto; padding: 0 .5em; background: #261715; color: #f1e4cc; }
   @media (max-height: 480px) { :root { --g-fs: 15px; --g-low: max(12px, env(safe-area-inset-bottom)); } }
   .g-bar, .g-prompt, .g-card, .g-corner, .g-round {
     font: 400 var(--g-fs)/1.35 Georgia, serif; color: var(--g-ink); background: var(--g-bg); border: 1px solid var(--g-edge); box-shadow: 0 4px 22px rgba(0,0,0,0.42);

@@ -335,6 +335,17 @@ ornament carved **tone on tone** (star lattice, spandrels, muqarnas). No gold tr
 - **Light them with `studioEnv`, not the orb.** The orb lights from below, which makes raised keys read as sunken;
   use `dimsRoom()` to knock it back and let the prefiltered reflections do the shaping.
 
+### The raw look (prototype)
+
+`?look=raw` re-dresses the hall as a sun-faded print: warm paper, five worn poster inks slightly out of register, painted lower walls and pasted sheets.
+All of it is `app/world/raw.js`, which swaps materials once through `skin.dress` (`shading.js`, called by `core.start`). Without the flag nothing changes.
+Mosques and photographs keep their own look. Two versions were rejected: pure black and white with dots everywhere (hard to look at), and black with one
+neon green (looked like The Matrix). So: legible first, gritty second, warm rather than digital.
+
+- The letters (`tools/look/mashq.mjs` → `images/raw/mashq.webp`) are single practice letters, never words, and leave out those that open surahs or spell the
+  name of God. They stay on the walls, never on the floor.
+- `node tools/look/raw.mjs outDir` photographs it (`MOBILE=1`, `LOOK=` for the usual look, `PERF=1` to only time it); `Q='&look=raw' node tools/guides.mjs …` checks the guides on it.
+
 ### Key constants
 
 | Constant | Value | Purpose |
