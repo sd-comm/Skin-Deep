@@ -229,7 +229,7 @@ the mosque with the `SITE` environment variable (default `jama-masjid`), e.g. `S
 | `node orb.mjs out name:x,z,yaw,pitch` | stills of the orb in the live app, plus camera smoothness along the site's walks (level as a 5th value for the gallery) |
 | `node visit.mjs out` | 1080p frame times, drag/touch look, leaks across re-entry (`MOBILE=1`) |
 | `node hall.mjs out` | end-to-end: hall → door → mosque → back, with frame times (`MOBILE=1`) |
-| `node doors.mjs [door] [out]` | walks into every hall doorway off-centre and at an angle: right mosque opens, nothing pushes the visitor sideways |
+| `node doors.mjs [door] [out]` | walks up to every hall doorway off-centre and at an angle: walking in opens nothing, Space opens the right mosque, nothing pushes the visitor sideways |
 | `node trail.mjs outDir [m]` | follows the ground arrows from the gate to all three exhibitions and opens each (`m` for a phone) |
 | `PLACE=0\|1\|2 node flock.mjs out [seq] [use] [path] [stone] [perf]` | one carousel of Jama Masjid (0 east court, 1 far court, 2 prayer hall): take-off and landing stills, every control, bird path continuity, distance from frames and camera to the building's mesh, frame times and leaks (`MOBILE=1`) |
 
@@ -243,7 +243,7 @@ the mosque with the `SITE` environment variable (default `jama-masjid`), e.g. `S
 - `spec.keepOut` boxes are walkable but closed to the camera (porch canopies, low arches), so it never ends up behind them.
 - **Spots** are places inside a mosque that do something: `furnish()` returns `{ update, spots }`, and `door.js` offers the prompt, runs the open one
   and lends it the camera. The contract is documented above `makeVisit`; no site needs to edit `door.js`.
-- In the hall only the **nearest** door is live (`core.js`), and it opens only when walked into through its opening. Once the room is lit the
+- In the hall only the **nearest** door is live (`core.js`), and it opens only when triggered (Space, E or a tap, while its prompt shows), never by walking into it (the user's choice). Once the room is lit the
   visitor can walk right up to that whole wall. Never reposition them to fit a doorway; it reads as a glitch.
 - Anything lying on the hall floor must sit wholly above y = 0. The hall is drawn again mirrored, so a slab centred on the floor z-fights its reflection.
 - Headless frame times read 33 ms when the laptop is on battery saver; compare with a blank page before suspecting the scene.
@@ -365,7 +365,8 @@ Both re-dress the hall once through `skin.dress` (`shading.js`, called by `core.
 - **The shop signs are the real shops in their real order** (the user's choice), as hand-drawn takes on their looks, never copied artwork: `node signs.mjs` draws `signs.html`. A front that can't be confirmed has no sign.
   Checked against Street View in December 2026 (pictures from autumn 2026 and, west of Greatorex Street, October 2024).
 - `node tools/look/windows.mjs outDir [name:x,z,yaw[,clock] …]` photographs the windows; `clock` holds the street at that second (bus 96, walker 36, fox 183, car 39), `ZOOM`, `DARK=1`, `PERF=1`, `MOBILE=1`.
-- `main.js` loads a look only when its flag is there, and waits for the model behind the splash; if it can't be fetched the usual hall opens. `skin.roam` lets the visitor walk up to all eight walls.
+- `main.js` loads a look only when its flag is there, and waits for the model behind the splash; if it can't be fetched the usual hall opens. `skin.roam` lets the visitor walk right
+  up to all eight walls and windows; what stands in the way is `SOLIDS` in `hours-plan.js` (keep it in step with the model), and the camera looks past the orb when its back is to a wall.
 - In `after-hours.mjs`, parts are placed in wall coordinates. Cut long thin faces with `b.quad` (it grids them) and give neighbours the same rows, or the light bands. Nothing near a wall may
   be taller than 2.9 and stand out from it (the camera is at 3.05).
 - Its carpet has **no tape and no pale outlines** (the user's choice: they read as graphics). Book spines stay blank, books stay off the floor, shoes stay on the vinyl.

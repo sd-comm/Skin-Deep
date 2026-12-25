@@ -8,6 +8,7 @@ import { loadLook } from './look-kit.js';
 import { core } from '../core.js';
 import { buildRoom, model } from './hours-room.js';
 import { H } from './hours-surfaces.js';
+import { AXIS, SOLIDS } from './hours-plan.js';
 import { makeSound } from './hours-sound.js';
 import { street, buildStreet } from './street.js';
 import { W } from './street-surfaces.js';
@@ -42,7 +43,8 @@ function dress({ scene, mirror, hall, floaters }) {
     H.uOut.value = W.uOut.value = Math.min(1, U.uOrbI.value * U.uOrbI.value) * (0.90 + 0.10 * U.uReveal.value);                 // the view is there before the lights come up, and stands back while an exhibit is open
     const seen = out?.update(t); H.uCar.value.set(seen ? seen.bright : 0, seen ? seen.angle : 0);                               // the car outside, swinging its headlights through the lattices
     room.update(t, Math.min(0.1, t - last), still, () => sound?.drip()); last = t; sound?.update(t, core.getYaw(), H.uFlick.value, H.uCar.value, seen); };
-  skin.roam = true;                                                                   // the walls have things on them here: let people come up to them
+  skin.roam = { reach: 0.3, solids: SOLIDS.map(([k, a, b, out]) => { const n = AXIS - out, w = AXIS + 1; return k === 0 ? [-b, -a, n, w] : k === 2 ? [n, w, a, b] : k === 4 ? [a, b, -w, -n] : [-w, -n, -b, -a]; }) };
+                                                                                      // the walls have things on them here: let people come up to them
   mirror.visible = false;                                                             // carpet doesn't reflect
   hall.lampMat.visible = false;
   floaters.forEach(f => { f.beamCone.material.uniforms.uColor.value.set(0x26292e); });

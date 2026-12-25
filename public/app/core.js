@@ -1516,6 +1516,15 @@ const _exhibitRayMeshes = [];
 // allocating a Vector3 every frame.
 const _projTmp = new THREE.Vector3();
 
+// Right up to the walls, sliding along them and round whatever stands there
+function _roam(p, { reach, solids }) {
+  const lim = WALL_AXIS - reach; p.x = Math.max(-lim, Math.min(lim, p.x)); p.z = Math.max(-lim, Math.min(lim, p.z));
+  for (const [x0, x1, z0, z1] of solids) {
+    const a = p.x - x0 + 0.28, b = x1 + 0.28 - p.x, c = p.z - z0 + 0.28, d = z1 + 0.28 - p.z; if (a <= 0 || b <= 0 || c <= 0 || d <= 0) continue;
+    const m = Math.min(a, b, c, d); if (m === a) p.x -= a; else if (m === b) p.x += b; else if (m === c) p.z -= c; else p.z += d;
+  }
+  const over = Math.abs(p.x) + Math.abs(p.z) - (WALL_DIAG - reach) * Math.SQRT2; if (over > 0) { p.x -= Math.sign(p.x) * over / 2; p.z -= Math.sign(p.z) * over / 2; }
+}
 function _syncCamera() {
   let camX = player.position.x - Math.sin(yaw) * 4.6;
   let camZ = Math.min(player.position.z - Math.cos(yaw) * 4.6, WALL_AXIS - 0.3);
@@ -1523,7 +1532,9 @@ function _syncCamera() {
   const over = Math.abs(camX) + (skin.roam ? Math.abs(camZ) : camZ) - (WALL_DIAG - 0.3) * Math.SQRT2;          // keep it inside the corner walls too
   if (over > 0) { camX -= Math.sign(camX) * over / 2; camZ -= Math.sign(camZ) * over / 2; }
   camera.position.lerp(_camTarget.set(camX, player.position.y + 3.05, camZ), 0.1);
-  camera.lookAt(player.position.x, player.position.y + 1.9, player.position.z);
+  // With the orb's back to a wall the camera has nowhere left to go and would end up staring straight down: look past the orb instead
+  const s = Math.sin(yaw), c = Math.cos(yaw), ahead = skin.roam ? Math.max(0, 1.6 - (player.position.x - camera.position.x) * s - (player.position.z - camera.position.z) * c) : 0;
+  camera.lookAt(player.position.x + s * ahead, player.position.y + 1.9, player.position.z + c * ahead);
   camera.updateMatrixWorld();
 }
 
@@ -2447,11 +2458,11 @@ function animate() {
     for (let i = 0; i < _doors.length; i++) { const ex = player.position.x - _doors[i].x, ez = player.position.z - _doors[i].z, e2 = ex * ex + ez * ez; if (e2 < d2) { d2 = e2; d = _doors[i]; } }
     if (d) { d.approach(); if (d2 < 49) _nearDoor = d; }
   }
-  const _far = roomRevealed && !_tour ? DOOR_BOUND : BOUND, _side = skin.roam ? _far : BOUND;     // a look whose walls are worth walking up to sets skin.roam
+  const _far = roomRevealed && !_tour ? DOOR_BOUND : BOUND, _side = BOUND;
+  if (skin.roam && !_tour) _roam(player.position, skin.roam); else {                // a look with something at its walls sets skin.roam
   player.position.x = Math.max(-_side, Math.min(_side, player.position.x));
   player.position.z = Math.max(-_side, Math.min(_far, player.position.z));
-  if (skin.roam) { const over = Math.abs(player.position.x) + Math.abs(player.position.z) - (BOUND + DOOR_BOUND); if (over > 0) { player.position.x -= Math.sign(player.position.x) * over / 2; player.position.z -= Math.sign(player.position.z) * over / 2; } }
-  if (_nearDoor && iCD <= 0 && player.position.z > _nearDoor.z - 2.4 && Math.abs(player.position.x - _nearDoor.x) <= _nearDoor.half) _nearDoor.enter();
+  }
   player.position.y = 0;
 
   // Heavy warm-up idle gate: true stillness includes camera pan, not just movement — WASD/joystick
@@ -2708,7 +2719,7 @@ function animate() {
     _promptLastX = _promptLastY = -1;
     if (_promptDoor !== _nearDoor) {
       _promptDoor = _nearDoor;
-      _setPrompt(prompt(_nearDoor.label, 'or walk in'));
+      _setPrompt(prompt(_nearDoor.label, ''));
     }
     _elPrompt.classList.toggle('visible', vis);
   } else {
@@ -2774,7 +2785,7 @@ function animate() {
     _startExhibitUnfocus();
     _elPrompt.classList.remove('visible');
     iCD = 0.35;
-  } else if (eDown && !eWas && _nearDoor && !near.ref && iCD <= 0) {
+  } else if (eDown && !eWas && _nearDoor && !near.ref && iCD <= 0 && _promptDoor === _nearDoor && _elPrompt.classList.contains('visible')) {      // only while its prompt is on screen: never by walking in
     _nearDoor.enter();
     iCD = 1.5;
   // Normal floater interaction — open via the registry (generic; no hard-coded names)

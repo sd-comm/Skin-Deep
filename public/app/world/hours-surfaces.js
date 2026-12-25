@@ -231,7 +231,10 @@ export const latticeMaterial = ({ lite = false } = {}) => new THREE.RawShaderMat
       vec2 w = q + run * 1.25; float drops = smoothstep(0.74, 0.92, vnoise(vec2(w.x * 30.0, w.y * 5.0 + uTime * (0.8 + hash(vec2(floor(w.x * 30.0), 1.0)) * 1.6)))) * smoothstep(0.02, 0.004, px), bead = smoothstep(0.72, 0.90, vnoise(w * 70.0)) * smoothstep(0.008, 0.002, px);
       vec3 street = SODIUM * (0.10 + 0.75 * exp(-w.y * 0.42)) * (0.62 + 0.55 * vnoise(w * 0.9 + 3.0)); street *= 1.0 + 0.9 * drops + 0.8 * bead; float turn = atan(vP.x, vP.z) - uCar.y; street += vec3(.95, .97, 1.0) * uCar.x * exp(-turn * turn * 9.0) * smoothstep(5.0, 0.5, w.y) * (0.8 + drops);
       vec3 side = paint * 0.3183 * (street * 2.6 * hit + room * (1.0 - hit) * 0.7);
-      vec3 col = mix(hit > 1.5 || ${lite} ? street * 0.85 : side, strap, face);
+      vec3 hole = hit > 1.5 || ${lite} ? street * 0.85 : side;
+      // Too far off to walk into each hole: what the holes average to at this angle (measured from the loop above), faded in, or a line where the two meet follows the camera across the screens
+      ${lite ? '' : 'float r = length(run), thru = pow(max(0.0, 1.0 - r * 5.0), 1.6), deep = max(0.24, 0.57 - 0.7 * r); hole = mix(hole, mix(paint * 0.3183 * (street * 2.6 * deep + room * (1.0 - deep) * 0.7), street * 0.85, thru), smoothstep(0.012, 0.029, px));'}
+      vec3 col = mix(hole, strap, face);
       outC = vec4(film(col * rv * mix(0.6, 1.0, pow(fogOf(vP), 0.35))) + grain(), 1.0);
     }` });
 

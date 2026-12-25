@@ -150,7 +150,7 @@ elBack.addEventListener('click', () => { elBack.blur(); visitNow?.back(); });
 
 for (const q of MOSQUES) {
   buildDoor(q); let warm = false;
-  core.registerDoor({ x: q.door.x, z: q.door.z, half: q.door.half - 0.45, label: `Enter ${q.title}`, enter: () => enter(q),
+  core.registerDoor({ x: q.door.x, z: q.door.z, label: `Enter ${q.title}`, enter: () => enter(q),
     approach() { if (warm) return; warm = true; Promise.all([import('./mosque.js'), q.site()]).then(([m, s]) => m.fetchModel(s.site.model)).catch(() => { warm = false; }); } });
   if (new URLSearchParams(location.search).get('goto') === q.id) setTimeout(() => enter(q), 0);   // direct link
 }

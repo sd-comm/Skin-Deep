@@ -28,7 +28,7 @@ export const U = {
 };
 
 // An alternative look registers itself here (world/raw.js); core.start() lets it re-dress the finished hall.
-export const skin = { roam: false, dress: null };
+export const skin = { roam: null, dress: null };                  // roam: { reach: how near the walls the orb may come, solids: [[x0, x1, z0, z1]] what stands in its way }
 
 // ── GLSL ──
 const VERT_WORLD = /* glsl */`
