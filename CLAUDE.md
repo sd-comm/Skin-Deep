@@ -234,6 +234,8 @@ the mosque with the `SITE` environment variable (default `jama-masjid`), e.g. `S
 | `PLACE=0\|1\|2 node flock.mjs out [seq] [use] [path] [stone] [perf]` | one carousel of Jama Masjid (0 east court, 1 far court, 2 prayer hall): take-off and landing stills, every control, bird path continuity, distance from frames and camera to the building's mesh, frame times and leaks (`MOBILE=1`) |
 
 - **Re-bake after any change to geometry or `light.js`**; shader-only changes in `stone.js` don't need it.
+- Turned profiles (`b.lathe`) run **bottom to top** for an outside and top to bottom for a lining; the wrong way round is inside out and renders black or see-through. Check with `Q=back node shots.mjs`
+  (two skins in the same place also show magenta there, harmlessly).
 - Sun shadows are a depth map drawn once behind the veil; bounced light is per vertex, so big flat surfaces need subdividing (`b.L`).
 - Each site has its own finishes in `<id>-surfaces.js` (GLSL spliced into `stone.js`), light in `LIGHT` (`light.js`), and a `spec` export in its
   model script: floors, lamps, levels, albedos, and the spots the test scripts visit. Material ids 4, 5 and 15 always sample the ornament atlas.
@@ -357,7 +359,7 @@ Both re-dress the hall once through `skin.dress` (`shading.js`, called by `core.
 
 - `main.js` loads a look only when its flag is there, and waits for the model behind the splash; if it can't be fetched the usual hall opens. `skin.roam` lets the visitor walk up to all eight walls.
 - In `after-hours.mjs`, parts are placed in wall coordinates. Cut long thin faces with `b.quad` (it grids them) and give neighbours the same rows, or the light bands. Nothing near a wall may
-  be taller than 2.9 and stand out from it (the camera is at 3.05). `shopParts().tube` makes pipes inside out, and the two shops are baked that way; this file turns them round.
+  be taller than 2.9 and stand out from it (the camera is at 3.05).
 - Its carpet has **no tape and no pale outlines** (the user's choice: they read as graphics). Book spines stay blank, books stay off the floor, shoes stay on the vinyl.
 - Sound starts with the first key or tap, has its own button under the corner one, drops under an open exhibit and stops in the mosques.
 - `look-kit.js` holds what they share: print dots, noise and `wornWall` (aged plaster, chipped gloss band; both looks; strong brown stains read as dirty, so keep them barely there).

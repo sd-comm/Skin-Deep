@@ -18,8 +18,7 @@ export const LAMPS = [
 ];
 
 export function buildAfterHours() {
-  const b = new Builder(), { tint, fine, on, euler, rbox, tube: tube0 } = shopParts(b); b.L = .42;
-  const surf0 = b.surf, tube = (...a) => { b.surf = (f, nu, nv, m, o) => surf0.call(b, f, nu, nv, m, { ...o, flip: true }); tube0(...a); b.surf = surf0; };   // the shared one faces inwards, and its shops are baked that way
+  const b = new Builder(), { tint, fine, on, euler, rbox, tube } = shopParts(b); b.L = .42;
   // Finishes find their own way over a surface from its position; only books carry uv (which book, and how far across it). Without uv a smooth surface welds into one skin
   const tri0 = b.tri.bind(b), NIL = [[0, 0], [0, 0], [0, 0]]; b.tri = (p, q, r, np, nq, nr, uv, mt) => tri0(p, q, r, np, nq, nr, mt === M.BOOK ? uv : NIL, mt);
   // Long thin faces are cut into a tidy grid first: halving a sliver again and again would give six times the triangles for the same light

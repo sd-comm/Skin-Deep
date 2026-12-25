@@ -13,7 +13,7 @@ export const LIGHT = {
 export const BAKE_MAX = 6.5;                               // baked irradiance is stored as cbrt(E / BAKE_MAX)
 
 export function sky(L, x, y, z, out) {                     // radiance along a unit direction
-  const h = Math.max(0, y), t = Math.pow(1 - h, 2.6), c = Math.max(0, x * L.dir[0] + y * L.dir[1] + z * L.dir[2]), g = 0.42 * Math.pow(c, 5) + 0.9 * Math.pow(c, 48);
+  const h = Math.min(1, Math.max(0, y)), t = Math.pow(1 - h, 2.6), c = Math.max(0, x * L.dir[0] + y * L.dir[1] + z * L.dir[2]), g = 0.42 * Math.pow(c, 5) + 0.9 * Math.pow(c, 48);
   for (let i = 0; i < 3; i++) out[i] = y < -0.02 ? L.ground[i] : L.zenith[i] + (L.horizon[i] - L.zenith[i]) * t + L.glow[i] * g;
   return out;
 }
