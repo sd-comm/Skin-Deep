@@ -1,4 +1,4 @@
-// Photographs the raw look (?look=raw) and times it against the usual one.   node tools/look/raw.mjs outDir   (MOBILE=1 for a phone, PERF=1 to only time it, LOOK= for the usual look, Q=&spot=ff4f1f for another ink)
+// Photographs the raw look (?look=raw) and times it against the others.   node tools/look/raw.mjs outDir   (MOBILE=1 for a phone, PERF=1 to only time it, LOOK=hours or LOOK=plain for the others, Q=&spot=ff4f1f for another ink)
 import { open } from '../mosques/chrome.mjs'; import { mkdirSync } from 'node:fs';
 const dir = process.argv[2], mob = !!process.env.MOBILE, look = process.env.LOOK ?? 'raw', sl = (ms) => new Promise(r => setTimeout(r, ms)); mkdirSync(dir, { recursive: true });
 const c = await open(`public/index.html?look=${look}${process.env.Q || ''}${process.env.PERF ? '&goto=crate' : ''}`, mob ? { w: 390, h: 844, dpr: 2, mobile: true } : { w: 1600, h: 900 });

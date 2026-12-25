@@ -1,5 +1,5 @@
 // ══ WHITECHAPEL AT THREE IN THE MORNING — geometry ══ (dev-only)   SITE=whitechapel node bake.mjs
-// What the after-hours hall's windows look out on (?look=hours): the streets round the East London Mosque, without the mosque, which the hall stands in for.
+// What the after-hours hall's windows look out on: the streets round the East London Mosque, without the mosque, which the hall stands in for.
 // Eerily quiet, not dead: shutters down, a lit petrol station with nobody in it, one takeaway still open. What little moves is live: public/app/world/street.js.
 // Measurements and colours: public/app/world/street-plan.js. The shops are the real ones, in their real order; signs are drawn by signs.mjs, and a front nobody could make out has none.
 import { Builder, THREE, mat } from './kit.mjs';

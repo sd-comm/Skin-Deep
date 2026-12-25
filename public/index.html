@@ -17,6 +17,15 @@
 <link rel="modulepreload" href="app/world/pieces.js">
 <link rel="modulepreload" href="app/world/parts.js">
 <link rel="modulepreload" href="app/world/warm.js">
+<link rel="modulepreload" href="app/world/hours.js">
+<link rel="modulepreload" href="app/world/hours-room.js">
+<link rel="modulepreload" href="app/world/hours-surfaces.js">
+<link rel="modulepreload" href="app/world/hours-plan.js">
+<link rel="modulepreload" href="app/world/hours-sound.js">
+<link rel="modulepreload" href="app/world/look-kit.js">
+<link rel="modulepreload" href="app/world/street.js">
+<link rel="modulepreload" href="app/world/street-surfaces.js">
+<link rel="modulepreload" href="app/world/street-plan.js">
 <link rel="modulepreload" href="app/exhibits/alim-photographer.js">
 <link rel="modulepreload" href="app/exhibits/masjid-uncles.js">
 <link rel="modulepreload" href="app/exhibits/babajis-britain.js">
@@ -546,7 +555,7 @@
   .g-corner:hover, .g-corner:focus-visible, .g-round:hover, .g-round:focus-visible { color: var(--g-call); outline: none; }
   .g-round { width: 48px; height: 48px; padding: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation; }
   .g-round .g-icon { width: 20px; height: 20px; }
-  #hours-sound { position: fixed; z-index: 28; left: max(12px, env(safe-area-inset-left)); top: calc(max(12px, env(safe-area-inset-top)) + 54px); }   /* ?look=hours: the room's sound, on or off */
+  #hours-sound { position: fixed; z-index: 28; left: max(12px, env(safe-area-inset-left)); top: calc(max(12px, env(safe-area-inset-top)) + 54px); }   /* the hall's sound, on or off */
   .exhibit-open #hours-sound, .in-world #hours-sound { display: none; }
   .g-round.shut { position: absolute; top: -20px; right: -12px; z-index: 4; }
   #toast { position: fixed; top: 38%; left: 50%; transform: translate(-50%, -50%); z-index: 20; width: max-content; text-align: center; white-space: pre-line; pointer-events: none; opacity: 0; transition: opacity 0.45s ease; }

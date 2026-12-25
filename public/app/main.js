@@ -22,7 +22,8 @@ import './mosques/door.js';
 // Scripted walkthrough — inert unless the page is loaded with ?tour=1 (see tour.js).
 import './tour.js';
 
-// Two other looks for the hall, ?look=raw and ?look=hours: nothing of them loads without the flag. A look that fails to load leaves the usual hall.
+// How the hall looks: the mosque after hours, unless the address asks for ?look=raw (a worn print) or ?look=plain (the pale hall it is built
+// over). If the look can't be loaded, the plain hall opens instead.
 const look = new URLSearchParams(location.search).get('look');
-if (look === 'raw' || look === 'hours') import(`./world/${look}.js`).catch(console.error).then(start);
-else start();
+if (look === 'plain') start();
+else import(look === 'raw' ? './world/raw.js' : './world/hours.js').catch(console.error).then(start);

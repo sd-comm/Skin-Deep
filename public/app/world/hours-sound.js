@@ -1,4 +1,4 @@
-// ══ AFTER HOURS: THE SOUND ══ rain on a metal roof and an empty building under it (?look=hours)
+// ══ AFTER HOURS: THE SOUND ══ rain on a metal roof and an empty building under it
 // All of it is made here from noise and sine waves: there are no recordings, no voices and no recitation.
 // It starts with the visitor's first key or tap (browsers allow nothing earlier), drops away while an exhibit is open and stops inside the mosques.
 import { core } from '../core.js';

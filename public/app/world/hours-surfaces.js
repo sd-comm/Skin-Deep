@@ -1,4 +1,4 @@
-// ══ AFTER HOURS: SURFACES ══ what every part of the baked room is made of, and how it is lit (?look=hours)
+// ══ AFTER HOURS: SURFACES ══ what every part of the baked room is made of, and how it is lit
 // Each vertex carries a material id and a colour index (hours-plan.js), path-traced light with its main direction, and how open it is.
 // The bake holds every lamp at once; the shader takes back what flickers and adds what moves. The star lattice is a distance field worked out
 // per pixel, so its edges stay sharp however close the visitor comes, and it can be carved, glazed or pierced from the same few lines.
@@ -6,7 +6,7 @@ import { U } from './shading.js';
 import { R, PRINT, WALLS } from './look-kit.js';
 import { BAKE_MAX } from '../mosques/light.js';
 import { paintStone } from '../mosques/stone.js';
-import { PAL, SPOT, SILL, TUBE_Y, FAN_Y, FAILING, NICHE, WASH, BAY, AXIS, WINDOWS, WIN } from './hours-plan.js';
+import { M, PAL, SPOT, SILL, TUBE_Y, FAN_Y, FAILING, NICHE, WASH, BAY, AXIS, WINDOWS, WIN } from './hours-plan.js';
 const THREE = window.THREE;
 
 export const H = {
@@ -104,7 +104,7 @@ const VERT = /* glsl */`
     vP = p; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
   }`;
 
-const FRAG = (lite, glass) => /* glsl */`
+const FRAG = (lite) => /* glsl */`
   ${HEAD} ${PRINT} ${WALLS} ${GIRIH} ${LIGHTS} ${PANES} ${CARPET}
   in vec3 vD, vE; in vec2 vUv; in float vA; flat in float vM, vT; out vec4 outC;
   uniform sampler2D uSand, uSandN; uniform float uDrip;
@@ -126,8 +126,8 @@ const FRAG = (lite, glass) => /* glsl */`
   float tiles(vec2 q, float size, float px, out vec2 id, out vec2 tip) { vec2 t = q / size; id = floor(t); vec2 e = (0.5 - abs(fract(t) - 0.5)) * size; float d = min(e.x, e.y); tip = (vec2(h1(id), h1(id + 9.0)) - 0.5) * 0.030 + (fract(t) - 0.5) * 0.03; return cut(0.0014 - d, max(px, 0.0008)) * smoothstep(size * 0.35, size * 0.06, px); }
 
   void main() {
-    int M = int(vM + 0.5), K = int(vT + 0.5); if (K > 7 && M != 11) K = 0; bool g_ = M == ${19}; ${glass ? 'if (!g_) discard;' : 'if (g_) discard;'}
-    dPx = dFdx(vP); dPy = dFdy(vP); vec3 Ng = normalize(vN), V = cameraPosition - vP; float dist = length(V), px = max(length(dPx), length(dPy)); V /= dist; if (dot(Ng, V) < 0.0 && M != ${11}) Ng = normalize(Ng - V * dot(Ng, V) * 1.02);
+    int M = int(vM + 0.5), K = int(vT + 0.5); if (K > 7 && M != 11) K = 0;
+    dPx = dFdx(vP); dPy = dFdy(vP); vec3 Ng = normalize(vN), V = cameraPosition - vP; float dist = length(V), px = max(length(dPx), length(dPy)); V /= dist; if (dot(Ng, V) < 0.0 && M != 11) Ng = normalize(Ng - V * dot(Ng, V) * 1.02);
     float rv = revealAt(vP), wa = (wallOf(vP) - 4.0) * 0.78539816; vec3 W = vec3(sin(wa), 0.0, cos(wa));      // W points out through the wall this belongs to
     tw = vec3(W.z, 0.0, -W.x); vec2 q = abs(Ng.y) > 0.72 ? vP.xz : vec2(abs(dot(Ng, tw)) > 0.72 ? dot(vP, W) : dot(vP, tw), vP.y);
     vec3 alb = vec3(0.4), emit = vec3(0.0), bump = vec3(0.0); float rough = 0.85, f0 = 0.04, sheen = 0.0, alpha = 1.0; vec4 n = sand(vec3(1.1));
@@ -213,7 +213,11 @@ const FRAG = (lite, glass) => /* glsl */`
     outC = vec4(film(col) + grain(), alpha);
   }`;
 
-export const roomMaterial = ({ lite = false, glass = false } = {}) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: { ...U, ...R, ...H }, vertexShader: VERT, fragmentShader: FRAG(lite, glass), transparent: glass, depthWrite: !glass, side: glass ? THREE.DoubleSide : THREE.FrontSide });
+// One shader for every finish took 11 s to compile on a first visit. Each group of finishes gets its own, with the rest struck out, and the driver
+// compiles them side by side. `ids` are the finishes a mesh holds; an id in no group goes with the solid ones (fifth).
+export const GROUPS = [[M.CARPET, M.VINYL, M.PLINTH], [M.PLASTER], [M.RELIEF], [M.CLOTH, M.TILE, M.BOOK, M.DECK, M.WATER, M.PAPER], [M.PAINT, M.WOOD, M.METAL, M.PLASTIC, M.GLOW, M.FAN, M.LEATHER], [M.GLASS]];
+export const only = (src, ids) => src.replace(/\bM (==|!=) (\d+)/g, (was, op, n) => !ids.includes(+n) ? String(op === '!=') : ids.length === 1 ? String(op === '==') : was);
+export const roomMaterial = ({ lite = false, ids, glass = false } = {}) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: { ...U, ...R, ...H }, vertexShader: VERT, fragmentShader: only(FRAG(lite), ids), transparent: glass, depthWrite: !glass, side: glass ? THREE.DoubleSide : THREE.FrontSide });
 
 // ── The windows ── a pierced screen 7 cm thick with rain running down the glass behind it. The screen has real depth: the shader walks into the holes to find their sides
 export const latticeMaterial = ({ lite = false } = {}) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: { ...U, ...R, ...H },

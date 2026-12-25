@@ -327,24 +327,25 @@ Every instruction on screen, in the hall, the exhibits, the mosques and both sho
 
 ### Look and modelling rules
 
-Tasteful minimalism: pale plaster, near-neutral light with only a hint of each piece's colour, and Islamic
+These govern the plain hall and everything modelled; after hours has its own finishes (next section). Tasteful minimalism: pale plaster, near-neutral light with only a hint of each piece's colour, and Islamic
 ornament carved **tone on tone** (star lattice, spandrels, muqarnas). No gold trim, columns or cages.
 
-- **The hall is sized by the camera.** It trails the player by 4.6 units and the player clamps at ±15 (up to the wall on the doorway side), so walls
+- **The hall is sized by the camera.** It trails the player by 4.6 units and the player clamps at ±15 (up to the wall on the doorway side; up to every wall after hours), so walls
   (`WALL_AXIS` 21.5, `WALL_DIAG` 26.2) can't come closer without the camera passing through them.
 - **Bespoke objects are built with `core.parts`**: put each part in a `Kit` bin with its own colour, then `into(group, mats)`
   merges per material, so hundreds of parts stay a handful of draw calls.
 - **Light them with `studioEnv`, not the orb.** The orb lights from below, which makes raised keys read as sunken;
   use `dimsRoom()` to knock it back and let the prefiltered reflections do the shaping.
 
-### Alternative looks for the hall (prototypes)
+### The hall's looks
 
-Both re-dress the hall once through `skin.dress` (`shading.js`, called by `core.start`); without a flag nothing changes. Mosques and photographs keep their own look.
+Visitors get **after hours**; the other two are behind a flag. A look re-dresses the plain hall once through `skin.dress` (`shading.js`, called by `core.start`). Mosques and photographs keep their own look.
 
 | Flag | File in `app/world/` | Look |
 |---|---|---|
+| `?look=plain` | none | the pale hall described above: the base the looks are laid over, and what opens if after hours can't be loaded, so keep it working |
 | `?look=raw` | `raw.js` | sun-faded print: warm paper, five worn poster inks out of register, the after-hours walls in each wall's own ink |
-| `?look=hours` | `hours.js` | a warehouse mosque after everyone has left, in the rain (**the user's favourite**): worn carpet, strip lights, street light through the lattices, stained bare walls, mihrab and minbar, a lit wash room, roof steel, things left behind, sound |
+| none | `hours.js` | **the default** (the user's choice): a warehouse mosque after everyone has left, in the rain: worn carpet, strip lights, street light through the lattices, stained bare walls, mihrab and minbar, a lit wash room, roof steel, things left behind, sound |
 
 - **After hours is baked like a mosque.** `SITE=after-hours node bake.mjs` (in `tools/mosques`, about a minute, `--quick` 16 s) builds the whole room from `after-hours.mjs`
   and path-traces its lamps into `public/mosques/after-hours/model.bin` (2.5 MB). It replaces the hall's own mesh and floor, with the same openings. Re-bake after changing the model,
@@ -365,7 +366,9 @@ Both re-dress the hall once through `skin.dress` (`shading.js`, called by `core.
 - **The shop signs are the real shops in their real order** (the user's choice), as hand-drawn takes on their looks, never copied artwork: `node signs.mjs` draws `signs.html`. A front that can't be confirmed has no sign.
   Checked against Street View in December 2026 (pictures from autumn 2026 and, west of Greatorex Street, October 2024).
 - `node tools/look/windows.mjs outDir [name:x,z,yaw[,clock] …]` photographs the windows; `clock` holds the street at that second (bus 96, walker 36, fox 183, car 39), `ZOOM`, `DARK=1`, `PERF=1`, `MOBILE=1`.
-- `main.js` loads a look only when its flag is there, and waits for the model behind the splash; if it can't be fetched the usual hall opens. `skin.roam` lets the visitor walk right
+- **The room's finishes compile as six shaders, not one** (`GROUPS` in `hours-surfaces.js`): the single one took 11 s on a first visit, twice over with the glass. Each chunk has a mesh per group. A new
+  material id goes in a group; keep the relief and the carpet apart, and time a first load with a fresh browser profile after adding to them.
+- `main.js` waits for the look's models behind the splash; if they can't be fetched the plain hall opens. `skin.roam` lets the visitor walk right
   up to all eight walls and windows; what stands in the way is `SOLIDS` in `hours-plan.js` (keep it in step with the model), and the camera looks past the orb when its back is to a wall.
 - In `after-hours.mjs`, parts are placed in wall coordinates. Cut long thin faces with `b.quad` (it grids them) and give neighbours the same rows, or the light bands. Nothing near a wall may
   be taller than 2.9 and stand out from it (the camera is at 3.05).
@@ -376,7 +379,7 @@ Both re-dress the hall once through `skin.dress` (`shading.js`, called by `core.
   **Legible first, gritty second**, and put the grit in the content rather than in effects over the picture.
 - `tools/look/art.mjs` draws the letters. They are single practice letters, never words, and leave out those that open surahs or spell the name
   of God. No writing on the floor.
-- `LOOK=raw|hours node tools/look/raw.mjs outDir` photographs a look (`LOOK=` the usual one, `MOBILE=1`, `PERF=1` to only time it); `Q='&look=hours' node tools/guides.mjs …` checks the guides on it.
+- `LOOK=raw|hours|plain node tools/look/raw.mjs outDir` photographs a look (`MOBILE=1`, `PERF=1` to only time it); `Q='&look=raw' node tools/guides.mjs …` checks the guides on one.
 
 ### Key constants
 

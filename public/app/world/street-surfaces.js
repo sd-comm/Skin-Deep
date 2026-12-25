@@ -1,4 +1,4 @@
-// ══ WHITECHAPEL: SURFACES ══ what the streets outside the after-hours hall are made of (?look=hours)
+// ══ WHITECHAPEL: SURFACES ══ what the streets outside the after-hours hall are made of
 // Each vertex carries a material id, a colour index (street-plan.js) and path-traced light from the lamps and the few lit fronts (tools/mosques/whitechapel.mjs).
 // It has been raining for hours: the road mirrors the fronts opposite, read from a small picture of them taken once at the start (street.js).
 import { U } from './shading.js';

@@ -1,5 +1,5 @@
 // ══ AFTER HOURS — geometry ══ (dev-only)   SITE=after-hours node bake.mjs
-// The hall as a mosque in a converted warehouse (?look=hours): the walls, roof and floor, the mihrab and minbar, a wash room, and what people left.
+// The hall as a mosque in a converted warehouse: the walls, roof and floor, the mihrab and minbar, a wash room, and what people left.
 // Same openings as world/hall.js, because the doorways and the visitor's limits come from there. Measurements: public/app/world/hours-plan.js.
 // The lattices are not modelled here: the openings stay open so the bake can let the street light in; world/hours-surfaces.js draws the screens.
 import { Builder, THREE, mat } from './kit.mjs';

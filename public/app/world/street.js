@@ -1,4 +1,4 @@
-// ══ WHITECHAPEL AT THREE IN THE MORNING ══ what the after-hours hall's windows look out on (?look=hours)
+// ══ WHITECHAPEL AT THREE IN THE MORNING ══ what the after-hours hall's windows look out on
 // The streets round the East London Mosque, without the mosque. The buildings are baked (tools/mosques/whitechapel.mjs); this file loads them, puts them round
 // the hall and runs the little that still moves. It is meant to be eerily quiet: long stretches of nothing, then one thing.
 //   a car every minute or so · the empty night bus, which stops for no one · one person with an umbrella, who stops too · a fox · lights changing for an empty road

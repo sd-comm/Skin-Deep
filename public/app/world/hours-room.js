@@ -1,8 +1,8 @@
-// ══ AFTER HOURS: THE ROOM ══ loads the baked building (?look=hours) and runs the few things in it that move
+// ══ AFTER HOURS: THE ROOM ══ loads the baked building and runs the few things in it that move
 // Nothing is modelled here: tools/mosques/after-hours.mjs builds it and bake.mjs lights it. Finishes: hours-surfaces.js. Measurements: hours-plan.js.
 import { fetchModel } from '../mosques/mosque.js';
 import { AXIS, DIAG, BAY, SPOT, WINDOWS, WIN, M } from './hours-plan.js';
-import { H, loadSurfaces, roomMaterial, latticeMaterial, paneMaterial } from './hours-surfaces.js';
+import { H, GROUPS, loadSurfaces, roomMaterial, latticeMaterial, paneMaterial } from './hours-surfaces.js';
 const THREE = window.THREE, URL_ = 'mosques/after-hours/model.bin';
 
 export const model = fetchModel(URL_);                                       // main.js waits for this behind the splash
@@ -10,13 +10,14 @@ export const model = fetchModel(URL_);                                       // 
 export function buildRoom({ renderer, lite, data }) {
   loadSurfaces(renderer, lite);
   const { head, idx } = data, pos = new Int16Array(data.pos.buffer), nrm = new Int8Array(data.nrm.buffer), uv = new Int16Array(data.uv.buffer), objects = []; let tris = 0;
-  const solid = roomMaterial({ lite }), glass = roomMaterial({ lite, glass: true }), at = (a, k, c, norm) => new THREE.BufferAttribute(a.subarray(c.v * k, (c.v + c.n) * k), k, norm);
+  const GLASS = GROUPS.length - 1, mats = GROUPS.map((ids, i) => roomMaterial({ lite, ids, glass: i === GLASS })), groupOf = new Uint8Array(256).fill(GLASS - 1); GROUPS.forEach((ids, i) => ids.forEach(id => { groupOf[id] = i; }));
+  const at = (a, k, c, norm) => new THREE.BufferAttribute(a.subarray(c.v * k, (c.v + c.n) * k), k, norm);
   for (const c of head.chunks) {
-    // Glass has to be drawn after everything it stands in front of, so it gets a mesh of its own
-    const own = idx.subarray(c.i, c.i + c.c), clear = [], rest = []; for (let i = 0; i < own.length; i += 3) (((pos[(c.v + own[i]) * 4 + 3] & 255) === M.GLASS) ? clear : rest).push(own[i], own[i + 1], own[i + 2]);
+    // A mesh for each group of finishes in the chunk; glass is drawn after everything it stands in front of
+    const own = idx.subarray(c.i, c.i + c.c), lists = GROUPS.map(() => []); for (let i = 0; i < own.length; i += 3) lists[groupOf[pos[(c.v + own[i]) * 4 + 3] & 255]].push(own[i], own[i + 1], own[i + 2]);
     const attrs = { position: at(pos, 4, c), aN: at(nrm, 4, c, true), uv: at(uv, 2, c), aBake: at(data.bake, 4, c, true) };
-    for (const [list, mat] of [[rest, solid], [clear, glass]]) { if (!list.length) continue; const g = new THREE.BufferGeometry(); for (const k in attrs) g.setAttribute(k, attrs[k]); g.setIndex(new THREE.BufferAttribute(new Uint16Array(list), 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), c.r / c.s);
-      const m = new THREE.Mesh(g, mat); m.position.fromArray(c.o); m.scale.setScalar(c.s); m.updateMatrixWorld(); m.matrixAutoUpdate = false; if (mat === glass) m.renderOrder = 2; objects.push(m); tris += list.length / 3; }
+    for (const [i, list] of lists.entries()) { if (!list.length) continue; const g = new THREE.BufferGeometry(); for (const k in attrs) g.setAttribute(k, attrs[k]); g.setIndex(new THREE.BufferAttribute(new Uint16Array(list), 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), c.r / c.s);
+      const m = new THREE.Mesh(g, mats[i]); m.position.fromArray(c.o); m.scale.setScalar(c.s); m.updateMatrixWorld(); m.matrixAutoUpdate = false; if (i === GLASS) m.renderOrder = 2; objects.push(m); tris += list.length / 3; }
   }
   // The seven windows: one pane each, set in the last step of its arch. uv is in metres from the middle of the sill
   const pane = latticeMaterial({ lite });

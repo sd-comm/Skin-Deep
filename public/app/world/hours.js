@@ -1,6 +1,6 @@
-// ══ AFTER HOURS ══ (?look=hours)
+// ══ AFTER HOURS ══ the hall as visitors see it
 // The hall as a mosque in a converted warehouse, late, in the rain, after everyone has gone: worn carpet, strip lights, gloss-painted walls
-// with nothing on them, and the street lamps coming orange through the lattices. Loaded by main.js only when the flag is there.
+// with nothing on them, and the street lamps coming orange through the lattices. Loaded by main.js unless the address asks for another look.
 // This file swaps the hall for the baked room and runs its clock: hours-room.js loads it, hours-surfaces.js is what it is made of, hours-sound.js what it
 // sounds like. The glass pieces and the orb stay as they are: they are the only precious things in the room.
 import { U, skin } from './shading.js';
@@ -50,5 +50,5 @@ function dress({ scene, mirror, hall, floaters }) {
   floaters.forEach(f => { f.beamCone.material.uniforms.uColor.value.set(0x26292e); });
 }
 
-const [data, town] = await Promise.all([model, street]);                                                              // if the room can't be fetched this file fails, and the usual hall opens instead
+const [data, town] = await Promise.all([model, street]);                                                              // if the room can't be fetched this file fails, and the plain hall opens instead
 skin.dress = dress; document.documentElement.classList.add('hours');
