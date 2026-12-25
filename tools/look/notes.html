@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf8"><link href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Courier+Prime:wght@400;700&family=Caveat:wght@700&family=Anton&display=block" rel="stylesheet">
+<body style="margin:0"><canvas id="c" width="2048" height="1448"></canvas><script type="module">
+// Eight noticeboard sheets, 4 x 2, black on white. Everyday notices only: no scripture, no sacred names, no prayer times.
+const W = 512, H = 724, x = document.getElementById('c').getContext('2d'); const M = '"Permanent Marker"', C = '"Courier Prime"', H2 = 'Caveat', A = 'Anton';
+for (const f of [M, C, H2, A]) await document.fonts.load(`${f === H2 || f === C ? 700 : 400} 60px ${f}`, 'Shoes'); await document.fonts.ready; window.fontOK = document.fonts.check(`60px ${M}`);
+x.fillStyle = '#fff'; x.fillRect(0, 0, 2048, 1448); let i = 0;
+const sheet = (rows, extra) => { x.save(); x.beginPath(); x.rect((i % 4) * W, Math.floor(i / 4) * H, W, H); x.clip(); x.translate((i % 4) * W + W / 2, Math.floor(i / 4) * H); i++; x.fillStyle = x.strokeStyle = '#111'; x.textAlign = 'center';
+  for (const [t, font, size, y, rot = 0] of rows) { x.save(); x.translate(0, y); x.rotate(rot); x.font = `${font === C || font === H2 ? 700 : 400} ${size}px ${font}`; const w = x.measureText(t).width; if (w > 450) x.scale(450 / w, 1); x.fillText(t, 0, 0); x.restore(); } extra?.(); x.restore(); };
+const line = (y, w = 8) => { x.lineWidth = w; x.beginPath(); x.moveTo(-215, y); x.lineTo(215, y + 5); x.stroke(); };
+sheet([['SHOES', M, 170, 235, -.04], ['OFF', M, 200, 425, .02], ['please', H2, 130, 590, -.05]], () => line(465));
+sheet([['LOST', A, 190, 215], ['one left shoe', C, 58, 330], ['brown, size 9', C, 58, 400], ['very sad right shoe', H2, 66, 520, -.03], ['ask at the desk', H2, 66, 600, -.03]]);
+sheet([["SISTERS'", A, 130, 180], ['CIRCLE', A, 170, 350], ['Thursdays, upstairs', C, 46, 460], ['tea after!', M, 84, 600, -.06]], () => line(385));
+sheet([['COMMUNITY', A, 110, 160], ['IFTAR', A, 220, 385], ['everyone welcome', C, 48, 485], ['bring a dish', M, 76, 610, .03]]);
+sheet([['JUMBLE', A, 175, 220], ['SALE', A, 230, 460], ['Saturday 10 till 2', C, 48, 570], ['good coats', H2, 80, 660, -.04]]);
+sheet([['DO NOT', M, 125, 180, -.02], ['BLOCK THE', M, 95, 310, .01], ["NEIGHBOURS'", M, 80, 420, -.01], ['DRIVE', M, 170, 590, .02]], () => { line(625, 10); line(645, 10); });
+sheet([['FOOTBALL', A, 135, 190], ['under 14s', C, 70, 300], ['Sundays, the rec', C, 50, 380], ['boots not provided', H2, 66, 620, -.03]], () => { x.lineWidth = 10; x.beginPath(); x.arc(0, 485, 62, 0, 7); x.stroke(); });
+sheet([['LAST ONE OUT', A, 105, 190], ['turn off', M, 105, 360, -.03], ['the lights', M, 105, 480, -.03], ['(all of them)', H2, 74, 620, .02]], () => line(230));
+window.done = true;
+</script>

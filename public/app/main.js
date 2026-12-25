@@ -7,8 +7,9 @@
 // or in core.js needs to change.
 import { start } from './core.js';
 
-// The photocopied look — inert unless the page is loaded with ?look=raw.
+// Two alternative looks for the hall — inert unless the page is loaded with ?look=raw or ?look=hours.
 import './world/raw.js';
+import './world/hours.js';
 
 import './exhibits/alim-photographer.js';
 import './exhibits/masjid-uncles.js';

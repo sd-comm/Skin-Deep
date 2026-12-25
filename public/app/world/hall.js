@@ -84,8 +84,8 @@ export function buildHall({ scene, mirror, renderer, isMobile, aniso, stations }
       for (let row = 0; row < 3; row++) for (let i = 0; i < n - (row % 2); i++)
         fine.add(archBand(cw / 2, cw / 2 - 0.06, 0.05, 0.14, 0.17, 0, 3),
           at(x0 + (i + (row % 2) * 0.5) * cw, WALL_H + 0.78 + row * 0.34, 0.12 + row * 0.15), v(PLASTER, 2.4));
-      m.add(new THREE.PlaneGeometry(len, 1.2), at(0, WALL_H + 1.35, 0), v(PLASTER, 0.6));
     }
+    m.add(new THREE.PlaneGeometry(len, 1.2), at(0, WALL_H + 1.35, 0), v(PLASTER, 0.6));   // the wall behind the cornice, which phones don't draw
     m.add(new THREE.BoxGeometry(len + 0.4, 0.10, 0.62), at(0, WALL_H + 1.87, 0.21), v(PLASTER, 2.0));
     m.add(new THREE.PlaneGeometry(len, HALL_H - WALL_H - 1.9), at(0, (HALL_H + WALL_H + 1.9) / 2, 0), v(PLASTER, 1.6));
   };

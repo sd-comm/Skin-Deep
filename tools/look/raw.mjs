@@ -12,7 +12,7 @@ try { if (mob) await c.cdp('Emulation.setTouchEmulationEnabled', { enabled: true
   await sl(1800); await c.shot(dir + '/1-dark.jpg');
   if (!mob) { for (const k of ['ArrowRight', 'ArrowLeft']) { await key(k); await sl(700); } await key('KeyW'); await sl(900); }
   await at(0, -2.2); await c.shot(dir + '/2-centre.jpg'); await key('Space'); await sl(1500); await c.shot(dir + '/3-welcome.jpg'); await key('Space'); await sl(1400); await c.shot(dir + '/4-reveal.jpg'); await sl(5000);
-  await at(3, 2, 0.6); await c.shot(dir + '/5-hall.jpg'); await at(0, 8, Math.PI); await c.shot(dir + '/6-across.jpg'); await at(-7, -8.5, -2.36); await c.shot(dir + '/7-piece.jpg'); await at(0, 13, 0); await c.shot(dir + '/8-doors.jpg');
+  await at(3, 2, 0.6); await c.shot(dir + '/5-hall.jpg'); await at(0, 8, Math.PI); await c.shot(dir + '/6-across.jpg'); await at(-7, -8.5, -2.36); await c.shot(dir + '/7-piece.jpg'); await at(0, 13, 0); await c.shot(dir + '/8-doors.jpg'); await at(11.4, 17.2, 0.25); await c.shot(dir + '/8b-corner.jpg'); await at(-15, 6, -1.57); await c.shot(dir + '/8c-side.jpg');
   await at(-9.5, -9.5, -2.36); await key('Space'); await sl(3500); await c.shot(dir + '/9-photos.jpg'); await key('Escape'); await sl(2500);
   console.log('WebGL error', await c.ev('K.renderer.getContext().getError()')); console.log(c.log.filter(l => /error|EXC|warn/i.test(l)).slice(0, 12).join('\n').slice(0, 3000));
 } finally { c.close(); } process.exit(0);
